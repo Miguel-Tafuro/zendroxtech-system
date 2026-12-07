@@ -1,5 +1,5 @@
 import React from "react";
-import { Layers, X, Sparkles } from "lucide-react";
+import { Layers, X, Sparkles, AlertTriangle } from "lucide-react";
 
 export default function ModalNuevoModelo({
   isOpen,
@@ -19,9 +19,16 @@ export default function ModalNuevoModelo({
     ? catalogoHardware.lineas.filter((l) => l.id_marca === marcaSeleccionadaObj.id_marca)
     : [];
 
+  const marcaActual = formNuevoModelo.nombre_marca.trim();
+  const modeloActual = formNuevoModelo.nombre_modelo.trim();
+  const escapedMarca = marcaActual.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const incluyeMarca =
+    Boolean(marcaActual && modeloActual) &&
+    new RegExp(`(^|\\s)${escapedMarca}(\\s|$)`, "i").test(modeloActual);
+
   return (
     <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-[60] flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center border-b border-slate-800 pb-3">
           <div>
             <h3 className="font-bold text-white text-base flex items-center gap-2">
@@ -188,17 +195,55 @@ export default function ModalNuevoModelo({
 
           {/* 5. Nombre / Referencia Exacta del Modelo */}
           <div>
-            <label className="block text-slate-300 font-semibold mb-1">
+            <label className="block text-slate-300 font-semibold mb-1.5">
               5. Nombre / Referencia Exacta del Modelo *
             </label>
+            <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5 mb-2 flex items-start gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>No pongas la marca aquí</strong> (se agrega sola desde el paso 1).{" "}
+                <span className="text-amber-200/80">
+                  Ej: escribe <code className="text-amber-100">MacBook Pro M3</code>, no{" "}
+                  <code className="text-amber-100">Apple MacBook Pro M3</code>.
+                </span>
+              </span>
+            </p>
             <input
               type="text"
-              placeholder="Ej: Envy x360 16-AD0013DX / Legion 5 15ARP8 / ThinkPad T14"
+              placeholder="Ej: Envy x360 16-AD0013DX / Legion 5 15ARP8 / MacBook Pro 14 M3"
               value={formNuevoModelo.nombre_modelo}
               onChange={(e) => setFormNuevoModelo({ ...formNuevoModelo, nombre_modelo: e.target.value })}
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono focus:ring-2 focus:ring-indigo-500"
+              className={`w-full bg-slate-800 border rounded-xl px-3 py-2 text-white font-mono focus:ring-2 ${
+                incluyeMarca
+                  ? "border-amber-500 focus:ring-amber-500"
+                  : "border-slate-700 focus:ring-indigo-500"
+              }`}
               required
             />
+            {incluyeMarca && (
+              <div className="mt-1.5 p-2 bg-rose-950/50 border border-rose-500/40 rounded-lg text-[11px] text-rose-200 flex items-center justify-between gap-2">
+                <span>
+                  ⚠️ Se verá repetido como{" "}
+                  <strong>
+                    "{marcaActual} {modeloActual}"
+                  </strong>
+                  .
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const limpio = modeloActual
+                      .replace(new RegExp(`(^|\\s)${escapedMarca}(?=\\s|$)`, "gi"), " ")
+                      .replace(/\s+/g, " ")
+                      .trim();
+                    setFormNuevoModelo({ ...formNuevoModelo, nombre_modelo: limpio });
+                  }}
+                  className="px-2 py-1 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 rounded text-rose-100 font-semibold shrink-0 transition"
+                >
+                  Quitar "{marcaActual}"
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Resumen pedagógico visual */}
@@ -210,6 +255,12 @@ export default function ModalNuevoModelo({
               Vinculará <code className="text-indigo-200">{formNuevoModelo.nombre_marca || "Marca"}</code> &rarr;{" "}
               <code className="text-indigo-200">{formNuevoModelo.nombre_linea || "Línea"}</code> &rarr;{" "}
               <code className="text-indigo-200">{formNuevoModelo.nombre_modelo || "Modelo"}</code> garantizando integridad.
+            </p>
+            <p className="text-slate-300 pt-0.5">
+              Título resultante:{" "}
+              <strong className="text-white">
+                {formNuevoModelo.nombre_marca || "Marca"} {formNuevoModelo.nombre_modelo || "Modelo"}
+              </strong>
             </p>
           </div>
 
