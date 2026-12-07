@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS equipo (
     detalles_observaciones TEXT NULL, -- Marcas de uso, detalles estéticos específicos
     caja BOOLEAN DEFAULT FALSE,
     cargador BOOLEAN DEFAULT TRUE,
-    garantia_meses INT DEFAULT 3,
+    garantia_meses INT DEFAULT 2,
     
     -- Precios contables (en USD)
     precio_compra NUMERIC(12,2) NOT NULL, -- Costo de adquisición / Capital invertido

@@ -116,7 +116,7 @@ class Equipo(Base):
     detalles_observaciones = Column(Text, nullable=True)
     caja = Column(Boolean, default=False)
     cargador = Column(Boolean, default=True)
-    garantia_meses = Column(Integer, default=3)
+    garantia_meses = Column(Integer, default=2)
     
     precio_compra = Column(Numeric(12, 2), nullable=False)
     precio_venta = Column(Numeric(12, 2), nullable=False)

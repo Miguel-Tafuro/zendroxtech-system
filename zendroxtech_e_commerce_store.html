@@ -142,7 +142,7 @@
             <div class="flex items-center gap-2 sm:gap-3 order-2 md:order-3">
                 <button onclick="openInfoModal('garantia')" class="hidden xl:flex flex-col text-left px-2.5 py-1 rounded hover:bg-slate-800 transition border border-emerald-500/30 bg-emerald-950/30">
                     <span class="text-[10px] text-emerald-300 font-semibold uppercase tracking-wider">Compra Protegida</span>
-                    <span class="text-xs font-extrabold text-white flex items-center gap-1">🛡️ 3 Meses de Garantía ▾</span>
+                    <span class="text-xs font-extrabold text-white flex items-center gap-1">🛡️ 2 Meses de Garantía ▾</span>
                 </button>
 
                 <button onclick="openComparatorModal()" class="relative flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg text-xs font-semibold transition border border-slate-700">
@@ -194,7 +194,7 @@
 
                 <!-- Instagram Highlights Quick Access -->
                 <div class="hidden 2xl:flex items-center gap-3 text-xs text-slate-300 shrink-0 pl-4 border-l border-slate-700">
-                    <button onclick="openInfoModal('garantia')" class="hover:text-zendrox-cyan transition font-semibold text-emerald-300">🛡️ 3 Meses Garantía</button>
+                    <button onclick="openInfoModal('garantia')" class="hover:text-zendrox-cyan transition font-semibold text-emerald-300">🛡️ 2 Meses Garantía</button>
                     <button onclick="openInfoModal('metodos')" class="hover:text-zendrox-cyan transition">💳 Métodos de Pago</button>
                     <button onclick="openInfoModal('envios')" class="hover:text-zendrox-cyan transition">📦 Envíos</button>
                 </div>
@@ -202,12 +202,12 @@
         </nav>
     </header>
 
-    <!-- Top Trust Strip: 3-Month Warranty + Accepted USD Payment Methods -->
+    <!-- Top Trust Strip: 2-Month Warranty + Accepted USD Payment Methods -->
     <div class="bg-slate-900 text-slate-200 border-b border-slate-800 text-xs">
         <div class="max-w-[1500px] mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 font-semibold text-emerald-400">
                 <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-300">🛡️</span>
-                <span>Todos nuestros equipos Open Box y Pre-Owned incluyen <strong>3 MESES DE GARANTÍA CERTIFICADA</strong></span>
+                <span>Todos nuestros equipos Open Box y Pre-Owned incluyen <strong>2 MESES DE GARANTÍA CERTIFICADA</strong></span>
             </div>
             <div class="hidden md:flex items-center gap-2 text-[11px] text-slate-300">
                 <span class="text-slate-400">Precios expresados en Divisas ($) • Aceptamos:</span>
@@ -230,7 +230,7 @@
                         <span id="heroBadgeText">CATÁLOGO OFICIAL @ZENDROXTECH • CARACAS, VENEZUELA</span>
                     </div>
                     <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold">
-                        🛡️ 3 Meses de Garantía
+                        🛡️ 2 Meses de Garantía
                     </span>
                 </div>
                 <h1 id="heroTitle" class="text-2xl sm:text-3xl font-black tracking-tight text-white">
@@ -245,12 +245,12 @@
             <div id="categorySpecAdvisor" class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-3.5 w-full md:w-auto md:min-w-[330px] shadow-inner">
                 <div class="text-[11px] uppercase tracking-wider text-cyan-400 font-bold mb-1.5 flex items-center justify-between">
                     <span id="advisorTitle">💡 Respaldo ZendroxTech</span>
-                    <span class="bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded text-[10px] font-extrabold">🛡️ Garantía 90 Días</span>
+                    <span class="bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded text-[10px] font-extrabold">🛡️ Garantía 60 Días</span>
                 </div>
                 <div id="advisorSpecsList" class="grid grid-cols-2 gap-2 text-xs text-slate-200">
                     <div class="bg-slate-800/80 p-2 rounded border border-slate-700/60">
                         <span class="text-slate-400 block text-[10px]">Garantía Incluida</span>
-                        <span class="font-semibold text-white">3 Meses Certificados</span>
+                        <span class="font-semibold text-white">2 Meses Certificados</span>
                     </div>
                     <div class="bg-slate-800/80 p-2 rounded border border-slate-700/60">
                         <span class="text-slate-400 block text-[10px]">Compra Directa</span>
@@ -262,21 +262,38 @@
     </section>
 
     <!-- Main Marketplace Content -->
-    <main class="max-w-[1500px] w-full mx-auto px-3 sm:px-6 py-6 flex-1 flex flex-col lg:flex-row gap-6">
+    <main class="max-w-[1500px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1 flex flex-col lg:flex-row gap-4 lg:gap-6">
         
-        <!-- Left Sidebar Filters (Amazon Style) -->
+        <!-- Left Sidebar Filters (Amazon Style, collapsible on mobile) -->
         <aside class="w-full lg:w-64 shrink-0 space-y-4">
-            <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200/80">
-                <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
-                    <h2 class="font-bold text-sm text-slate-900 flex items-center gap-1.5">
-                        <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
-                        </svg>
-                        Filtrar Equipos
-                    </h2>
-                    <button onclick="resetAllFilters()" class="text-xs text-indigo-600 hover:underline font-medium">Limpiar</button>
+            <div class="bg-white rounded-xl p-3.5 sm:p-4 shadow-sm border border-slate-200/80">
+                <div class="flex items-center justify-between gap-2">
+                    <button
+                        id="filtersToggleBtn"
+                        type="button"
+                        onclick="toggleMobileFilters()"
+                        aria-expanded="false"
+                        aria-controls="filtersBody"
+                        class="flex-1 flex items-center justify-between text-left min-h-[40px] lg:min-h-0 lg:cursor-default"
+                    >
+                        <h2 class="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                            <svg class="w-4 h-4 text-indigo-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
+                            </svg>
+                            <span>Filtrar Equipos</span>
+                            <span id="activeFiltersBadge" class="hidden text-[10px] font-extrabold bg-indigo-600 text-white px-1.5 py-0.5 rounded-full">0</span>
+                        </h2>
+                        <span class="lg:hidden inline-flex items-center gap-1 text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
+                            <span id="filtersToggleLabel">Mostrar</span>
+                            <svg id="filtersChevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                            </svg>
+                        </span>
+                    </button>
+                    <button type="button" onclick="resetAllFilters()" class="text-xs text-indigo-600 hover:underline font-medium px-1.5 py-1 shrink-0">Limpiar</button>
                 </div>
 
+                <div id="filtersBody" class="hidden lg:block mt-3 pt-3 border-t border-slate-100">
                 <!-- Filter by Brand -->
                 <div class="mb-4">
                     <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Marca</h3>
@@ -364,10 +381,11 @@
                         </label>
                     </div>
                 </div>
+                </div>
             </div>
 
-            <!-- WhatsApp Direct Help Card -->
-            <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-xl p-4 shadow-sm border border-indigo-500/30">
+            <!-- WhatsApp Direct Help Card (desktop sidebar) -->
+            <div class="hidden lg:block bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-xl p-4 shadow-sm border border-indigo-500/30">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-400">¿No sabes cuál elegir?</span>
                 <h3 class="font-bold text-sm mt-1">Asesoría Técnica Gratis</h3>
                 <p class="text-xs text-slate-300 mt-1 leading-relaxed">
@@ -457,13 +475,12 @@
     </main>
 
     <!-- Product Detail Modal (Opens when clicking a product OR visiting via shared link ?modelo=...) -->
-    <div id="productModal" class="fixed inset-0 z-50 hidden bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-        <div class="bg-white rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl border border-slate-200 my-auto animate-fadeIn">
+    <div id="productModal" class="fixed inset-0 z-50 hidden bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-5xl w-full overflow-hidden shadow-2xl border border-slate-200 my-auto animate-fadeIn">
             <!-- Modal Top Bar -->
             <div class="bg-amazon-dark text-white px-5 py-3.5 flex items-center justify-between">
-                <div class="flex items-center gap-2 text-xs text-cyan-300 font-semibold">
-                    <span>🔗 Enlace directo del modelo activo</span>
-                    <span id="modalSkuBadge" class="bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-mono"></span>
+                <div class="flex items-center gap-2 text-xs sm:text-sm text-cyan-300 font-semibold">
+                    <span>💻 Ficha Técnica del Equipo</span>
                 </div>
                 <button onclick="closeProductModal()" class="text-slate-300 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -473,43 +490,29 @@
             </div>
 
             <!-- Modal Content Grid -->
-            <div class="p-5 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-6 max-h-[85vh] overflow-y-auto">
-                <!-- Left Image & Share Link Box -->
-                <div class="md:col-span-5 flex flex-col justify-between bg-slate-50 rounded-xl p-4 border border-slate-200/80">
-                    <div>
-                        <div class="flex items-center justify-between gap-2 mb-2">
-                            <span id="modalConditionBadge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800"></span>
-                            <span id="modalDiscountBadge" class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-rose-600 text-white"></span>
-                        </div>
-                        <div class="relative aspect-[4/3] flex items-center justify-center my-2 bg-white rounded-lg p-2 border border-slate-100 group overflow-hidden">
-                            <div id="modalMediaContainer" class="w-full h-full flex items-center justify-center cursor-zoom-in" onclick="openLightboxFromModal()">
-                                <img id="modalProductImage" src="" alt="Laptop" class="max-h-52 object-contain hover:scale-105 transition duration-200">
-                            </div>
-                            <button type="button" onclick="openLightboxFromModal()" class="absolute bottom-2.5 right-2.5 bg-slate-900/80 hover:bg-slate-900 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-md backdrop-blur transition" title="Ampliar imagen en pantalla completa">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"/></svg>
-                                <span>Ampliar</span>
-                            </button>
-                        </div>
-                        <!-- Galería de Miniaturas de Fotos y Videos -->
-                        <div id="modalThumbnails" class="flex gap-2 mt-2 justify-center overflow-x-auto py-1"></div>
+            <div class="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 max-h-[88vh] overflow-y-auto">
+                <!-- Left Image Gallery -->
+                <div class="md:col-span-6 flex flex-col bg-slate-50 rounded-xl p-3 sm:p-4 border border-slate-200/80">
+                    <div class="flex items-center justify-between gap-2 mb-2.5">
+                        <span id="modalConditionBadge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800"></span>
+                        <span id="modalDiscountBadge" class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-rose-600 text-white"></span>
                     </div>
-
-                    <!-- Direct Model URL Preview & Copy -->
-                    <div class="mt-4 bg-white p-3 rounded-lg border border-slate-200">
-                        <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Enlace directo de este modelo (Se envía al WhatsApp):</label>
-                        <div class="flex items-center gap-1.5">
-                            <input id="modalDirectLinkInput" type="text" readonly class="w-full text-[11px] font-mono bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded border border-slate-300 focus:outline-none">
-                            <button onclick="copyModelLink()" class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-1.5 rounded shrink-0 transition">
-                                Copiar
-                            </button>
+                    <div class="relative aspect-square w-full flex items-center justify-center bg-white rounded-xl p-1 border border-slate-200/80 group overflow-hidden">
+                        <div id="modalMediaContainer" class="w-full h-full flex items-center justify-center cursor-zoom-in" onclick="openLightboxFromModal()">
+                            <img id="modalProductImage" src="" alt="Laptop" class="w-full h-full object-contain hover:scale-[1.03] transition duration-200">
                         </div>
+                        <button type="button" onclick="openLightboxFromModal()" class="absolute bottom-2.5 right-2.5 bg-slate-900/80 hover:bg-slate-900 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-md backdrop-blur transition" title="Ampliar imagen en pantalla completa">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"/></svg>
+                            <span>Ampliar</span>
+                        </button>
                     </div>
+                    <!-- Galería de Miniaturas de Fotos y Videos -->
+                    <div id="modalThumbnails" class="flex gap-2.5 mt-3 justify-start sm:justify-center overflow-x-auto py-1"></div>
                 </div>
 
                 <!-- Right Specs & WhatsApp Checkout -->
-                <div class="md:col-span-7 flex flex-col justify-between">
+                <div class="md:col-span-6 flex flex-col justify-between">
                     <div>
-                        <div id="modalCategoryPills" class="flex flex-wrap gap-1.5 mb-2"></div>
                         <h2 id="modalProductTitle" class="text-xl sm:text-2xl font-black text-slate-900 leading-snug"></h2>
                         
                         <!-- Price Box -->
@@ -524,8 +527,8 @@
                                 </div>
                             </div>
                             <div class="flex flex-col items-end gap-1">
-                                <span class="text-xs font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full border border-emerald-300">
-                                    🛡️ 3 Meses de Garantía
+                                <span id="modalWarrantyBadge" class="text-xs font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full border border-emerald-300">
+                                    🛡️ 2 Meses de Garantía
                                 </span>
                                 <span class="text-[11px] font-semibold text-slate-500">Zelle • Binance • Efectivo • Zinli • Wally</span>
                             </div>
@@ -537,20 +540,23 @@
                             <div id="modalSpecsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
                         </div>
 
-                        <!-- Ideal For Software List -->
+                        <!-- Categorías / Usos Ideales -->
                         <div class="mt-4">
-                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Programas y Usos Recomendados</h3>
-                            <p id="modalIdealSoftware" class="text-xs text-slate-700 bg-indigo-50/70 border border-indigo-100 rounded-lg p-2.5 font-medium"></p>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Ideal para</h3>
+                            <div id="modalCategoryPills" class="flex flex-wrap gap-1.5"></div>
+                        </div>
+
+                        <!-- Detalles y Características Especiales -->
+                        <div id="modalExtraBox" class="mt-4 bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5 flex items-center gap-1.5">
+                                <span>📋</span> Detalles y Características Especiales
+                            </h3>
+                            <p id="modalExtraText" class="text-xs sm:text-[13px] text-slate-700 leading-relaxed font-medium"></p>
                         </div>
                     </div>
 
-                    <!-- WhatsApp Message Preview & Primary CTA -->
+                    <!-- Primary WhatsApp CTA -->
                     <div class="mt-5 pt-4 border-t border-slate-200">
-                        <div class="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2.5 mb-3">
-                            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block mb-0.5">Vista previa del mensaje automático a WhatsApp (+58 412-0419718):</span>
-                            <p id="modalWhatsappPreview" class="text-xs text-slate-700 italic line-clamp-2"></p>
-                        </div>
-
                         <div class="flex flex-col sm:flex-row gap-2.5">
                             <a id="modalWhatsappBtn" href="#" target="_blank" rel="noopener noreferrer" class="flex-1 bg-zendrox-whatsapp hover:bg-zendrox-whatsappDark text-slate-950 font-black py-3 px-5 rounded-xl flex items-center justify-center gap-2 text-sm shadow-md transition whatsapp-pulse">
                                 <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
@@ -619,7 +625,7 @@
         <span id="toastMessage">Enlace copiado al portapapeles</span>
     </div>
 
-    <!-- Payment Methods & 3-Month Warranty Banner -->
+    <!-- Payment Methods & 2-Month Warranty Banner -->
     <section class="bg-white border-t border-slate-200 mt-10">
         <div class="max-w-[1500px] mx-auto px-4 sm:px-6 py-7">
             <div class="flex flex-col lg:flex-row items-center justify-between gap-6">
@@ -630,7 +636,7 @@
                     </div>
                     <div>
                         <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 block">Compra 100% Segura en Caracas y VE</span>
-                        <h3 class="font-black text-base text-white">3 Meses de Garantía en Todos los Equipos</h3>
+                        <h3 class="font-black text-base text-white">2 Meses de Garantía en Todos los Equipos</h3>
                         <p class="text-xs text-slate-300 mt-0.5">Equipos Open Box y Pre-Owned revisados en batería, temperaturas, teclado y pantalla.</p>
                     </div>
                 </div>
@@ -721,7 +727,7 @@
             <div>
                 <div class="font-black text-white text-base mb-2">ZENDROX<span class="text-zendrox-cyan">TECH</span> VE 💻</div>
                 <p class="text-slate-400 leading-relaxed">
-                    Tienda Digital especializada en venta de equipos Open Box y Pre-Owned certificados con <strong>3 Meses de Garantía</strong>. Servicios en Caracas, Distrito Capital 1073.
+                    Tienda Digital especializada en venta de equipos Open Box y Pre-Owned certificados con <strong>2 Meses de Garantía</strong>. Servicios en Caracas, Distrito Capital 1073.
                 </p>
             </div>
             <div>
@@ -737,7 +743,7 @@
             <div>
                 <h4 class="font-bold text-white uppercase tracking-wider mb-2">Garantía y Pagos en Divisas</h4>
                 <ul class="space-y-1.5 text-slate-400">
-                    <li class="text-emerald-400 font-semibold">🛡️ 3 Meses de Garantía en todos los equipos</li>
+                    <li class="text-emerald-400 font-semibold">🛡️ 2 Meses de Garantía en todos los equipos</li>
                     <li>📍 Entregas en Caracas (Distrito Capital 1073)</li>
                     <li>📦 Envíos Nacionales (Zoom / Tealca / MRW)</li>
                     <li>💵 Zelle, Binance Pay, Efectivo $, Zinli y Wally Tech</li>
@@ -766,7 +772,7 @@
                 price: 590,
                 oldPrice: 720,
                 condition: "Open Box",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 16,
                 ramText: "16 GB DDR4 (Expansible a 32GB)",
                 storage: "512 GB SSD NVMe M.2",
@@ -789,7 +795,7 @@
                 price: 560,
                 oldPrice: 680,
                 condition: "Pre-Owned",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 8,
                 ramText: "8 GB Memoria Unificada Apple Silicon",
                 storage: "256 GB SSD Ultra Rápido",
@@ -812,7 +818,7 @@
                 price: 330,
                 oldPrice: 410,
                 condition: "Pre-Owned",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 16,
                 ramText: "16 GB RAM DDR4",
                 storage: "256 GB / 512 GB SSD M.2",
@@ -835,7 +841,7 @@
                 price: 470,
                 oldPrice: 550,
                 condition: "Open Box",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 16,
                 ramText: "16 GB RAM DDR4",
                 storage: "512 GB SSD NVMe",
@@ -858,7 +864,7 @@
                 price: 690,
                 oldPrice: 810,
                 condition: "Open Box",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 16,
                 ramText: "16 GB RAM DDR4 Dual-Channel",
                 storage: "512 GB SSD PCIe NVMe",
@@ -881,7 +887,7 @@
                 price: 365,
                 oldPrice: 450,
                 condition: "Pre-Owned",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 16,
                 ramText: "16 GB RAM DDR4",
                 storage: "512 GB SSD NVMe M.2",
@@ -904,7 +910,7 @@
                 price: 690,
                 oldPrice: 840,
                 condition: "Open Box",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 8,
                 ramText: "8 GB Memoria Unificada de Alta Velocidad",
                 storage: "512 GB SSD Apple NVMe",
@@ -927,7 +933,7 @@
                 price: 780,
                 oldPrice: 920,
                 condition: "Open Box",
-                warranty: "3 Meses de Garantía",
+                warranty: "2 Meses de Garantía",
                 ram: 16,
                 ramText: "16 GB DDR4 3200MHz (Soporta 64GB)",
                 storage: "1 TB SSD NVMe PCIe 4.0",
@@ -949,10 +955,10 @@
             all: {
                 icon: "✨",
                 badge: "CATÁLOGO OFICIAL @ZENDROXTECH • CARACAS, VENEZUELA",
-                title: 'Equipos <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-cyan-400">Open Box y Pre-Owned</span> con 3 Meses de Garantía',
+                title: 'Equipos <span class="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-cyan-400">Open Box y Pre-Owned</span> con 2 Meses de Garantía',
                 desc: "Explora todo nuestro inventario expresado en divisas ($). Al elegir cualquier laptop, se enviará un mensaje directo a nuestro WhatsApp con el enlace exacto del modelo que deseas comprar.",
                 spec1Label: "Garantía",
-                spec1Val: "3 Meses Certificados",
+                spec1Val: "2 Meses Certificados",
                 spec2Label: "Pagos",
                 spec2Val: "Zelle / Binance / $ / Zinli / Wally"
             },
@@ -960,11 +966,11 @@
                 icon: "🔥",
                 badge: "OFERTAS ESPECIALES • DESCUENTOS DIRECTOS EN DIVISAS",
                 title: 'Laptops <span class="text-amber-400">En Promoción</span> por Tiempo Limitado',
-                desc: "Modelos seleccionados de nuestro Instagram @zendroxtech con rebaja especial en divisas. Incluyen sus 3 meses de garantía y entrega inmediata en Caracas o envío nacional.",
+                desc: "Modelos seleccionados de nuestro Instagram @zendroxtech con rebaja especial en divisas. Incluyen sus 2 meses de garantía y entrega inmediata en Caracas o envío nacional.",
                 spec1Label: "Descuentos",
                 spec1Val: "Ahorra hasta $150 USD",
                 spec2Label: "Garantía",
-                spec2Val: "3 Meses Incluidos"
+                spec2Val: "2 Meses Incluidos"
             },
             menos400: {
                 icon: "💵",
@@ -974,17 +980,17 @@
                 spec1Label: "Rango de Precio",
                 spec1Val: "$330 a $399 USD",
                 spec2Label: "Respaldo",
-                spec2Val: "3 Meses de Garantía"
+                spec2Val: "2 Meses de Garantía"
             },
             apple: {
                 icon: "🍎",
                 badge: "ECOSISTEMA APPLE • MACBOOK AIR & MACBOOK PRO",
                 title: 'Potencia y Elegancia <span class="text-cyan-400">Apple MacBook</span>',
-                desc: "Equipos MacBook con chip Apple Silicon M1, pantallas Retina y baterías de larga duración verificados al 100% con 3 meses de garantía.",
+                desc: "Equipos MacBook con chip Apple Silicon M1, pantallas Retina y baterías de larga duración verificados al 100% con 2 meses de garantía.",
                 spec1Label: "Arquitectura",
                 spec1Val: "Apple Silicon M1",
                 spec2Label: "Garantía",
-                spec2Val: "3 Meses Certificados"
+                spec2Val: "2 Meses Certificados"
             },
             diseno_arquitectura: {
                 icon: "🎨",
@@ -1064,6 +1070,17 @@
             // Selected RAM radio
             const selectedRam = document.querySelector('input[name="ramFilter"]:checked')?.value || "all";
 
+            const activeFiltersCount = selectedBrands.length + selectedConditions.length + (selectedRam !== "all" ? 1 : 0) + (maxPrice < 1200 ? 1 : 0);
+            const activeBadgeEl = document.getElementById("activeFiltersBadge");
+            if (activeBadgeEl) {
+                if (activeFiltersCount > 0) {
+                    activeBadgeEl.textContent = activeFiltersCount;
+                    activeBadgeEl.classList.remove("hidden");
+                } else {
+                    activeBadgeEl.classList.add("hidden");
+                }
+            }
+
             let filtered = productsDB.filter(item => {
                 const matchesCat = currentCategory === "all" || 
                     (currentCategory === "menos400" ? item.price < 400 : item.categories.includes(currentCategory));
@@ -1071,7 +1088,8 @@
                     item.name.toLowerCase().includes(searchQuery) ||
                     item.cpu.toLowerCase().includes(searchQuery) ||
                     item.brand.toLowerCase().includes(searchQuery) ||
-                    item.idealSoftware.toLowerCase().includes(searchQuery);
+                    (item.extra || "").toLowerCase().includes(searchQuery) ||
+                    (item.categories || []).some(c => c.toLowerCase().includes(searchQuery));
                 const matchesBrand = selectedBrands.length === 0 || selectedBrands.includes(item.brand);
                 const matchesCondition = selectedConditions.length === 0 || selectedConditions.includes(item.condition);
                 const matchesPrice = item.price <= maxPrice;
@@ -1099,49 +1117,39 @@
                 const waUrl = getWhatsAppCheckoutUrl(product);
                 const savings = (product.oldPrice || product.price) - product.price;
                 const isCompared = compareList.includes(product.id);
-                const displayBadge = product.badge || (product.condition && product.condition.toLowerCase().includes('open box') ? '🔥 OPEN BOX' : (product.condition && product.condition.toLowerCase().includes('nuevo') ? '✨ NUEVO' : '⭐ CERTIFICADA'));
                 const displayImage = product.image || (product.images && product.images[0]) || 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=800&q=80';
-                const displayReviews = product.reviews || 18;
+                const displayWarranty = product.warranty || '2 Meses de Garantía';
+                const displayExtra = product.extra || 'Equipo revisado y garantizado';
 
                 return `
                 <article class="product-card bg-white rounded-xl border border-slate-200/90 overflow-hidden flex flex-col justify-between">
                     <div>
-                        <!-- Top Badges -->
-                        <div class="px-3.5 pt-3 flex items-center justify-between gap-2">
-                            <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded bg-slate-900 text-cyan-300">
-                                ${displayBadge}
-                            </span>
-                            <span class="text-[11px] font-bold px-2 py-0.5 rounded ${product.condition === 'Open Box' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+                        <!-- Top Condition Badge -->
+                        <div class="px-3.5 pt-3 pb-1 flex items-center justify-end">
+                            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded ${product.condition === 'Open Box' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
                                 ${product.condition}
                             </span>
                         </div>
 
                         <!-- Product Image (Click opens detail modal) -->
-                        <div onclick="openProductModal('${product.id}')" class="relative h-48 p-4 flex items-center justify-center cursor-pointer group">
-                            <img src="${displayImage}" alt="${product.name}" loading="lazy" class="max-h-full max-w-full object-contain group-hover:scale-105 transition duration-300" onerror="this.src='https://placehold.co/600x400/1e293b/38bdf8?text=ZendroxTech'">
+                        <div onclick="openProductModal('${product.id}')" class="relative aspect-square w-full p-1 sm:p-1.5 bg-white flex items-center justify-center cursor-pointer group overflow-hidden">
+                            <img src="${displayImage}" alt="${product.name}" loading="lazy" class="w-full h-full object-contain group-hover:scale-[1.03] transition duration-300" onerror="this.src='https://placehold.co/600x400/1e293b/38bdf8?text=ZendroxTech'">
                             <div class="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/5 transition flex items-end justify-center pb-2">
                                 <span class="opacity-0 group-hover:opacity-100 bg-slate-900/90 text-white text-[11px] font-semibold px-3 py-1 rounded-full shadow transition">
-                                    👁️ Ver ficha y enlace del modelo
+                                    👁️ Ver ficha completa
                                 </span>
                             </div>
                         </div>
 
                         <!-- Product Info -->
-                        <div class="px-4 pb-3">
+                        <div class="px-4 pb-3 pt-2">
                             <div class="flex items-center justify-between text-[11px] font-bold">
-                                <span class="text-indigo-600 uppercase tracking-wider">${product.brand} • ${product.sku}</span>
-                                <span class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">🛡️ 3 Meses Garantía</span>
+                                <span class="text-indigo-600 uppercase tracking-wider">${product.brand}</span>
+                                <span class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">🛡️ ${displayWarranty}</span>
                             </div>
-                            <h3 onclick="openProductModal('${product.id}')" class="font-bold text-sm sm:text-base text-slate-900 hover:text-indigo-600 cursor-pointer line-clamp-2 mt-1 leading-snug">
+                            <h3 onclick="openProductModal('${product.id}')" class="font-bold text-sm sm:text-base text-slate-900 hover:text-indigo-600 cursor-pointer line-clamp-2 mt-1.5 leading-snug">
                                 ${product.name}
                             </h3>
-
-                            <!-- Star Rating (Amazon style) -->
-                            <div class="flex items-center gap-1.5 mt-1">
-                                <div class="flex text-amber-400 text-xs">★★★★★</div>
-                                <span class="text-xs font-semibold text-slate-600">${product.rating || 5.0}</span>
-                                <span class="text-[11px] text-slate-400">(${displayReviews} verificados)</span>
-                            </div>
 
                             <!-- Key Specs Mini List -->
                             <ul class="mt-2.5 space-y-1 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
@@ -1151,9 +1159,9 @@
                                 <li class="truncate">🖥️ <strong>Video:</strong> ${product.gpu}</li>
                             </ul>
 
-                            <!-- Ideal For Tag -->
-                            <div class="mt-2 text-[11px] text-slate-500 line-clamp-1">
-                                🎯 <strong>Ideal:</strong> ${product.idealSoftware}
+                            <!-- Special Details / Condition Notes -->
+                            <div class="mt-2.5 text-xs text-slate-600 bg-indigo-50/60 border border-indigo-100 rounded-lg px-2.5 py-1.5 line-clamp-2">
+                                <strong class="text-slate-800">📝 Detalles:</strong> ${displayExtra}
                             </div>
                         </div>
                     </div>
@@ -1239,6 +1247,20 @@
             renderProducts();
         }
 
+        function toggleMobileFilters() {
+            if (window.innerWidth >= 1024) return;
+            const body = document.getElementById("filtersBody");
+            const chevron = document.getElementById("filtersChevron");
+            const toggleBtn = document.getElementById("filtersToggleBtn");
+            const toggleLabel = document.getElementById("filtersToggleLabel");
+            if (!body) return;
+            const willOpen = body.classList.contains("hidden");
+            body.classList.toggle("hidden", !willOpen);
+            if (chevron) chevron.classList.toggle("rotate-180", willOpen);
+            if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(willOpen));
+            if (toggleLabel) toggleLabel.textContent = willOpen ? "Ocultar" : "Mostrar";
+        }
+
         function applySidebarFilters() {
             renderProducts();
         }
@@ -1270,9 +1292,9 @@
             if (!container) return;
 
             if (isVideoMedia(currentUrl)) {
-                container.innerHTML = `<video src="${currentUrl}" controls playsinline autoplay muted loop class="max-h-52 w-full object-contain rounded-lg shadow-sm"></video>`;
+                container.innerHTML = `<video src="${currentUrl}" controls playsinline autoplay muted loop class="w-full h-full object-contain rounded-lg shadow-sm"></video>`;
             } else {
-                container.innerHTML = `<img id="modalProductImage" src="${currentUrl}" alt="Laptop" class="max-h-52 object-contain hover:scale-105 transition duration-200">`;
+                container.innerHTML = `<img id="modalProductImage" src="${currentUrl}" alt="Laptop" class="w-full h-full object-contain hover:scale-[1.03] transition duration-200">`;
             }
 
             // Highlight thumbnail
@@ -1396,7 +1418,6 @@
             const product = productsDB.find(p => p.id === productId);
             if (!product) return;
 
-            const directUrl = getModelDirectUrl(product.id);
             const waUrl = getWhatsAppCheckoutUrl(product);
 
             // Update URL bar without reloading page
@@ -1404,7 +1425,6 @@
                 window.history.replaceState({ modelo: product.id }, product.name, `?modelo=${product.id}`);
             } catch (e) {}
 
-            document.getElementById("modalSkuBadge").textContent = product.sku;
             document.getElementById("modalConditionBadge").textContent = `Condición: ${product.condition}`;
             const discountVal = (product.oldPrice && product.oldPrice > product.price) ? product.oldPrice - product.price : 0;
             document.getElementById("modalDiscountBadge").textContent = discountVal > 0 ? `AHORRAS $${discountVal}` : 'MEJOR PRECIO';
@@ -1421,22 +1441,31 @@
             activeModalMediaIndex = 0;
             setModalMedia(0);
 
-            document.getElementById("modalDirectLinkInput").value = directUrl;
             document.getElementById("modalProductTitle").textContent = product.name;
             document.getElementById("modalProductPrice").textContent = `$${product.price}`;
             document.getElementById("modalOldPrice").textContent = product.oldPrice ? `$${product.oldPrice}` : '';
-            document.getElementById("modalIdealSoftware").textContent = product.idealSoftware || 'AutoCAD, Programación, Gaming, Diseño Gráfico';
 
-            // Galería interactiva de miniaturas si tiene varias fotos/videos
+            const warrantyText = product.warranty || '2 Meses de Garantía';
+            const warrantyBadgeEl = document.getElementById("modalWarrantyBadge");
+            if (warrantyBadgeEl) {
+                warrantyBadgeEl.textContent = `🛡️ ${warrantyText}`;
+            }
+
+            const extraTextEl = document.getElementById("modalExtraText");
+            if (extraTextEl) {
+                extraTextEl.textContent = product.extra || 'Equipo revisado y garantizado';
+            }
+
+            // Galería interactiva de miniaturas estilo Amazon / Mercado Libre
             const thumbsContainer = document.getElementById("modalThumbnails");
             if (thumbsContainer) {
                 if (activeModalMediaList.length > 1) {
                     thumbsContainer.innerHTML = activeModalMediaList.map((mediaUrl, i) => {
                         const isVid = isVideoMedia(mediaUrl);
                         return `
-                        <button onclick="setModalMedia(${i})" class="modal-thumb-btn w-12 h-12 rounded-lg border-2 ${i === 0 ? 'border-indigo-600 ring-2 ring-indigo-500/50' : 'border-slate-200'} overflow-hidden bg-white hover:border-indigo-600 transition p-0.5 shrink-0 relative shadow-sm" title="Ver archivo ${i+1}">
+                        <button type="button" onclick="setModalMedia(${i})" ${isVid ? '' : `onmouseenter="setModalMedia(${i})"`} class="modal-thumb-btn w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl border-2 ${i === 0 ? 'border-indigo-600 ring-2 ring-indigo-500/50' : 'border-slate-200'} overflow-hidden bg-white hover:border-indigo-600 transition p-0.5 shrink-0 relative shadow-sm" title="Ver archivo ${i+1}">
                             ${isVid ? `
-                                <div class="w-full h-full bg-slate-900 flex items-center justify-center text-white text-[9px] font-bold">
+                                <div class="w-full h-full bg-slate-900 flex items-center justify-center text-white text-[10px] font-bold rounded-lg">
                                     ▶ Video
                                 </div>
                             ` : `
@@ -1461,8 +1490,11 @@
                 estudiantes: "🎓 Estudiantes",
                 ofimatica: "💼 Ofimática"
             };
-            document.getElementById("modalCategoryPills").innerHTML = product.categories.map(c => 
-                `<span class="text-[11px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full">${catNames[c] || c}</span>`
+            const visibleCategories = (product.categories || []).filter(
+                c => !["usado", "nuevo", "exhibicion"].includes(String(c).toLowerCase())
+            );
+            document.getElementById("modalCategoryPills").innerHTML = visibleCategories.map(c => 
+                `<span class="text-xs font-bold bg-indigo-50 border border-indigo-100 text-indigo-800 px-3 py-1 rounded-full">${catNames[c] || c}</span>`
             ).join("");
 
             document.getElementById("modalSpecsGrid").innerHTML = `
@@ -1471,10 +1503,9 @@
                 <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200/70"><span class="text-slate-400 block text-[10px]">ALMACENAMIENTO</span><strong class="text-slate-800">${product.storage}</strong></div>
                 <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200/70"><span class="text-slate-400 block text-[10px]">GRÁFICOS / GPU</span><strong class="text-slate-800">${product.gpu}</strong></div>
                 <div class="bg-slate-50 p-2.5 rounded-lg border border-slate-200/70"><span class="text-slate-400 block text-[10px]">PANTALLA</span><strong class="text-slate-800">${product.screen}</strong></div>
-                <div class="bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-200"><span class="text-emerald-700 font-bold block text-[10px]">GARANTÍA INCLUIDA</span><strong class="text-emerald-900">🛡️ ${product.warranty} Certificados</strong></div>
+                <div class="bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-200"><span class="text-emerald-700 font-bold block text-[10px]">GARANTÍA INCLUIDA</span><strong class="text-emerald-900">🛡️ ${warrantyText}</strong></div>
             `;
 
-            document.getElementById("modalWhatsappPreview").textContent = `"¡Hola ZendroxTech! 👋 Vi este equipo en su tienda online y me interesa comprarlo: ${product.name} ($${product.price} USD - Con 3 Meses de Garantía) - Enlace: ${directUrl}"`;
             document.getElementById("modalWhatsappBtn").href = waUrl;
 
             document.getElementById("productModal").classList.remove("hidden");
@@ -1486,13 +1517,6 @@
                 const cleanUrl = window.location.href.split('?')[0];
                 window.history.replaceState({}, document.title, cleanUrl);
             } catch (e) {}
-        }
-
-        function copyModelLink() {
-            const input = document.getElementById("modalDirectLinkInput");
-            input.select();
-            document.execCommand("copy");
-            showToast("¡Enlace directo del modelo copiado!");
         }
 
         function showToast(msg) {
@@ -1586,10 +1610,10 @@
                     </ul>
                 `;
             } else {
-                title.textContent = "🛡️ 3 Meses de Garantía + Certificación Open Box";
+                title.textContent = "🛡️ 2 Meses de Garantía + Certificación Open Box";
                 body.innerHTML = `
                     <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-emerald-900 font-semibold mb-2">
-                        ✅ Todos nuestros equipos cuentan con <strong>3 Meses de Garantía Certificada</strong> directamente con ZendroxTech en Caracas.
+                        ✅ Todos nuestros equipos cuentan con <strong>2 Meses de Garantía Certificada</strong> directamente con ZendroxTech en Caracas.
                     </div>
                     <p><strong>📦 Open Box:</strong> Equipos de caja abierta sin uso o de exhibición, estética 10/10 como nuevos.</p>
                     <p><strong>✨ Pre-Owned Certificados:</strong> Equipos previamente usados en excelente estado estético y 100% verificados en batería, pantalla, teclado y temperaturas por nuestro servicio técnico.</p>

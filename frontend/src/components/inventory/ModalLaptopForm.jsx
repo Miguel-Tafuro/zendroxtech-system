@@ -296,26 +296,15 @@ export default function ModalLaptopForm({
             </div>
           </div>
 
-          {/* Software / Usos ideales */}
+          {/* Detalles y Observaciones Especiales */}
           <div>
             <label className="block text-slate-400 mb-1 font-medium">
-              🎯 Ideal para (Software recomendado mostrado en la tienda online)
+              Detalles / Características Especiales{" "}
+              <span className="text-indigo-400 font-normal">(Visible al cliente en la tienda)</span>
             </label>
             <input
               type="text"
-              placeholder="Ej: AutoCAD, Revit, Photoshop, Valorant, Programación Web"
-              value={formLaptop.ideal_software}
-              onChange={(e) => setFormLaptop({ ...formLaptop, ideal_software: e.target.value })}
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"
-            />
-          </div>
-
-          {/* Detalles y Observaciones Especiales */}
-          <div>
-            <label className="block text-slate-400 mb-1 font-medium">Detalles / Características Especiales</label>
-            <input
-              type="text"
-              placeholder="Ej: Función 2 en 1 (360°), Pantalla táctil, Teclado iluminado, Copilot"
+              placeholder="Ej: Impecable, cargador original, detalle mínimo en tapa, función 2 en 1 (360°)"
               value={formLaptop.detalles_observaciones}
               onChange={(e) => setFormLaptop({ ...formLaptop, detalles_observaciones: e.target.value })}
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white text-xs"

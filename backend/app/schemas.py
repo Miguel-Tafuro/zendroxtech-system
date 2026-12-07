@@ -87,7 +87,7 @@ class EquipoCreate(BaseModel):
     detalles_observaciones: Optional[str] = None
     caja: bool = False
     cargador: bool = True
-    garantia_meses: int = 3
+    garantia_meses: int = 2
     precio_compra: float
     precio_venta: float
     precio_oferta: Optional[float] = None
@@ -173,9 +173,9 @@ class PublicLaptopCatalogSchema(BaseModel):
     extra: str
     categories: List[str] = []
     idealSoftware: str = ""
-    rating: float = 5.0
-    reviews: int = 18
-    badge: str = "⭐ CERTIFICADA"
+    rating: float = 0.0
+    reviews: int = 0
+    badge: str = ""
     image: str = ""
     images: List[str] = []
     status: str = "disponible"

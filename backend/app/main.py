@@ -137,20 +137,17 @@ def get_catalogo_publico_laptops(db: Session = Depends(get_db)):
             fotos = ["https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=800&q=80"]
 
         cond_texto = "Nuevo" if eq.condicion == "nuevo" else ("Open Box" if eq.condicion == "exhibicion" else f"Usado ({eq.grado_estetico or 'Grado A'})")
-        badge_val = "🔥 OPEN BOX" if eq.condicion == "exhibicion" else ("✨ NUEVO" if eq.condicion == "nuevo" else "⭐ CERTIFICADA")
         foto_principal = fotos[0] if fotos else "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=800&q=80"
 
-        # Categorías dinámicas configuradas por el admin
+        # Categorías dinámicas configuradas por el admin (sin duplicar la condición)
         user_cats = normalizar_categorias(eq.categorias)
         if not user_cats:
             user_cats = ["gaming" if (m and m.grafica_dedicada) else "ofimatica"]
-        if eq.condicion and eq.condicion.lower() not in user_cats:
-            user_cats.append(eq.condicion.lower())
 
-        # Ideal software personalizado por equipo o fallback inteligente
-        ideal_sw = eq.ideal_software if eq.ideal_software else (
-            "AutoCAD, Premiere Pro, Gaming, Render 3D" if (m and m.grafica_dedicada) else "Ofimática, Estudios, Navegación Web, Zoom"
+        detalles_extra = (eq.detalles_observaciones or "").strip() or (
+            "Caja y cargador original" if eq.caja else ("Cargador original incluido" if eq.cargador else "Equipo revisado y garantizado")
         )
+        meses_garantia_eq = int(eq.garantia_meses) if eq.garantia_meses else 2
 
         catalogo.append(schemas.PublicLaptopCatalogSchema(
             id=eq.codigo_interno.lower().replace(" ", "-"),
@@ -160,19 +157,19 @@ def get_catalogo_publico_laptops(db: Session = Depends(get_db)):
             price=float(eq.precio_venta),
             oldPrice=float(eq.precio_oferta) if eq.precio_oferta else float(eq.precio_venta) + 80.0,
             condition=cond_texto,
-            warranty=f"{eq.garantia_meses} Meses de Garantía",
+            warranty=f"{meses_garantia_eq} {'Mes' if meses_garantia_eq == 1 else 'Meses'} de Garantía",
             ram=eq.ram_gb,
             ramText=eq.ram_detalles or f"{eq.ram_gb} GB RAM",
             storage=eq.almacenamiento_detalles or f"{eq.almacenamiento_gb} GB SSD",
             cpu=m.procesador.nombre_procesador if m and m.procesador else "Procesador multinúcleo",
             gpu=m.grafica_dedicada.nombre_grafica_dedicada if m and m.grafica_dedicada else (m.procesador.grafica_integrada or "Gráficos Integrados"),
             screen=f"{pulgadas}\" {res} {tipo_pan} {hz}Hz",
-            extra=eq.detalles_observaciones or ("Caja y cargador original" if eq.caja else "Cargador original incluido"),
+            extra=detalles_extra,
             categories=user_cats,
-            idealSoftware=ideal_sw,
-            rating=5.0,
-            reviews=18,
-            badge=badge_val,
+            idealSoftware="",
+            rating=0.0,
+            reviews=0,
+            badge="",
             image=foto_principal,
             images=fotos,
             status=eq.estado
@@ -847,7 +844,7 @@ async def registrar_venta_y_disparar_n8n(
     marca_nombre = equipo.modelo.linea.marca.nombre_marca if (equipo.modelo and equipo.modelo.linea and equipo.modelo.linea.marca) else ""
     nombre_producto = f"{marca_nombre} {modelo_nombre} (SKU: {equipo.codigo_interno})"
 
-    meses_garantia = int(equipo.garantia_meses) if equipo.garantia_meses else 3
+    meses_garantia = int(equipo.garantia_meses) if equipo.garantia_meses else 2
     dias_garantia = meses_garantia * 30
 
     payload_n8n = {

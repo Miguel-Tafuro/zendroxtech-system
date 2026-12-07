@@ -100,7 +100,7 @@ export default function App() {
     detalles_observaciones: "Impecable, cargador original",
     caja: false,
     cargador: true,
-    garantia_meses: 3,
+    garantia_meses: 2,
     precio_compra: "",
     precio_venta: "",
     precio_oferta: "",
@@ -268,7 +268,7 @@ export default function App() {
           precio_venta: parseFloat(formLaptop.precio_venta),
           precio_oferta: formLaptop.precio_oferta ? parseFloat(formLaptop.precio_oferta) : null,
           categorias: formLaptop.categorias || "",
-          ideal_software: formLaptop.ideal_software || ""
+          ideal_software: ""
         })
       });
       const data = await res.json();
@@ -303,7 +303,7 @@ export default function App() {
       detalles_observaciones: "Impecable, cargador original",
       caja: false,
       cargador: true,
-      garantia_meses: 3,
+      garantia_meses: 2,
       precio_compra: "",
       precio_venta: "",
       precio_oferta: "",
@@ -331,7 +331,7 @@ export default function App() {
       detalles_observaciones: lap.detalles_observaciones || "",
       caja: lap.caja ?? false,
       cargador: lap.cargador ?? true,
-      garantia_meses: lap.garantia_meses ?? 3,
+      garantia_meses: lap.garantia_meses ?? 2,
       precio_compra: lap.precio_compra || "",
       precio_venta: lap.precio_venta || "",
       precio_oferta: lap.precio_oferta || "",
