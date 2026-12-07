@@ -531,7 +531,7 @@ export default function App() {
   // Crear Nueva Pantalla en 3FN
   const handleCrearNuevaPantalla = async (e) => {
     e.preventDefault();
-    if (!formNuevaPantalla.valor_pulgadas || !formNuevaPantalla.nombre_resolucion) {
+    if (!formNuevaPantalla.valor_pulgadas || !formNuevaPantalla.nombre_resolucion?.trim()) {
       return mostrarNotif("error", "Por favor completa las especificaciones de la pantalla.");
     }
 
@@ -1262,6 +1262,7 @@ export default function App() {
         onClose={() => setModalNuevaPantallaOpen(false)}
         formNuevaPantalla={formNuevaPantalla}
         setFormNuevaPantalla={setFormNuevaPantalla}
+        catalogoHardware={catalogoHardware}
         handleCrearNuevaPantalla={handleCrearNuevaPantalla}
         loading={loading}
       />
