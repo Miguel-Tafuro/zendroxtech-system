@@ -22,8 +22,7 @@ const CATEGORIAS_TIENDA = [
   { id: "estudiantes", label: "🎓 Estudiantes" },
   { id: "programacion", label: "🧑‍💻 Programación" },
   { id: "gaming", label: "🎮 Gaming" },
-  { id: "arquitectura", label: "📐 Arquitectura" },
-  { id: "diseno", label: "🎨 Diseño & 360°" },
+  { id: "diseno_arquitectura", label: "🎨 Diseño & Arquitectura" },
   { id: "apple", label: "🍎 Apple MacBook" }
 ];
 

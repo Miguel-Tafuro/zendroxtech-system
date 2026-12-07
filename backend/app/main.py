@@ -38,6 +38,25 @@ app.mount("/uploads/laptops", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "http://n8n:5678/webhook/notas-entrega")
 
+CATEGORIA_ALIASES = {
+    "arquitectura": "diseno_arquitectura",
+    "diseno": "diseno_arquitectura",
+    "diseño": "diseno_arquitectura",
+}
+
+
+def normalizar_categorias(categorias_raw: Optional[str]) -> List[str]:
+    """Unifica aliases heredados (arquitectura/diseno -> diseno_arquitectura) sin duplicados."""
+    vistas = []
+    for cat in (categorias_raw or "").split(","):
+        slug = cat.strip().lower()
+        if not slug:
+            continue
+        slug = CATEGORIA_ALIASES.get(slug, slug)
+        if slug not in vistas:
+            vistas.append(slug)
+    return vistas
+
 # =============================================================================
 # INICIALIZADOR DE CUENTAS POR DEFECTO
 # =============================================================================
@@ -122,7 +141,7 @@ def get_catalogo_publico_laptops(db: Session = Depends(get_db)):
         foto_principal = fotos[0] if fotos else "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=800&q=80"
 
         # Categorías dinámicas configuradas por el admin
-        user_cats = [c.strip().lower() for c in (eq.categorias or "").split(",") if c.strip()]
+        user_cats = normalizar_categorias(eq.categorias)
         if not user_cats:
             user_cats = ["gaming" if (m and m.grafica_dedicada) else "ofimatica"]
         if eq.condicion and eq.condicion.lower() not in user_cats:
@@ -423,7 +442,7 @@ def get_admin_laptops(
             "precio_venta": float(eq.precio_venta),
             "precio_oferta": float(eq.precio_oferta) if eq.precio_oferta else None,
             "estado": eq.estado,
-            "categorias": eq.categorias,
+            "categorias": ",".join(normalizar_categorias(eq.categorias)) if eq.categorias else eq.categorias,
             "ideal_software": eq.ideal_software,
             "fecha_ingreso": eq.fecha_ingreso,
             "imagenes": fotos
@@ -458,7 +477,7 @@ def crear_equipo(datos: schemas.EquipoCreate, db: Session = Depends(get_db)):
         precio_compra=datos.precio_compra,
         precio_venta=datos.precio_venta,
         precio_oferta=datos.precio_oferta,
-        categorias=datos.categorias,
+        categorias=",".join(normalizar_categorias(datos.categorias)) if datos.categorias is not None else None,
         ideal_software=datos.ideal_software,
         estado="disponible"
     )
@@ -497,6 +516,8 @@ def actualizar_equipo(
     for field in update_fields:
         val = getattr(datos, field, None)
         if val is not None:
+            if field == "categorias":
+                val = ",".join(normalizar_categorias(val))
             setattr(equipo, field, val)
 
     db.commit()

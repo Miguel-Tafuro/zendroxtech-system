@@ -118,11 +118,10 @@
                         <option value="promocion">🔥 En Promoción</option>
                         <option value="menos400">💵 Menos de $400</option>
                         <option value="apple">🍎 Apple MacBooks</option>
-                        <option value="arquitectura">📐 Arquitectura & Render</option>
+                        <option value="diseno_arquitectura">🎨 Diseño & Arquitectura</option>
                         <option value="programacion">🧑‍💻 Programación & Dev</option>
                         <option value="gaming">🎮 Gaming & Streaming</option>
                         <option value="estudiantes">🎓 Estudiantes & Oficina</option>
-                        <option value="diseno">🎨 Diseño & Táctiles 360°</option>
                     </select>
                     <input 
                         type="text" 
@@ -179,8 +178,8 @@
                     <button onclick="selectCategory('apple')" data-cat="apple" class="cat-tab px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700/70 transition flex items-center gap-1.5">
                         <span>🍎</span> Apple MacBook
                     </button>
-                    <button onclick="selectCategory('arquitectura')" data-cat="arquitectura" class="cat-tab px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700/70 transition flex items-center gap-1.5">
-                        <span>📐</span> Arquitectura y Render
+                    <button onclick="selectCategory('diseno_arquitectura')" data-cat="diseno_arquitectura" class="cat-tab px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700/70 transition flex items-center gap-1.5">
+                        <span>🎨</span> Diseño & Arquitectura
                     </button>
                     <button onclick="selectCategory('programacion')" data-cat="programacion" class="cat-tab px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700/70 transition flex items-center gap-1.5">
                         <span>🧑‍💻</span> Programación
@@ -190,9 +189,6 @@
                     </button>
                     <button onclick="selectCategory('estudiantes')" data-cat="estudiantes" class="cat-tab px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700/70 transition flex items-center gap-1.5">
                         <span>🎓</span> Estudiantes
-                    </button>
-                    <button onclick="selectCategory('diseno')" data-cat="diseno" class="cat-tab px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium text-slate-200 hover:bg-slate-700/70 transition flex items-center gap-1.5">
-                        <span>🎨</span> Diseño & 360°
                     </button>
                 </div>
 
@@ -734,7 +730,7 @@
                     <li><button onclick="selectCategory('promocion')" class="hover:text-zendrox-cyan">🔥 Equipos en Promoción</button></li>
                     <li><button onclick="selectCategory('menos400')" class="hover:text-zendrox-cyan">💵 Laptops por Menos de $400</button></li>
                     <li><button onclick="selectCategory('apple')" class="hover:text-zendrox-cyan">🍎 Apple MacBooks</button></li>
-                    <li><button onclick="selectCategory('arquitectura')" class="hover:text-zendrox-cyan">📐 Laptops para Arquitectura y Render</button></li>
+                    <li><button onclick="selectCategory('diseno_arquitectura')" class="hover:text-zendrox-cyan">🎨 Laptops para Diseño & Arquitectura</button></li>
                     <li><button onclick="selectCategory('programacion')" class="hover:text-zendrox-cyan">🧑‍💻 Laptops para Programación</button></li>
                 </ul>
             </div>
@@ -778,7 +774,7 @@
                 gpu: "NVIDIA GeForce RTX 3050 / GTX Dedicada",
                 screen: "15.6\" Full HD IPS 144Hz Borde Delgado",
                 extra: "Teclado Retroiluminado Rojo + Doble Ventilador CoolBoost",
-                categories: ["gaming", "arquitectura", "programacion", "promocion"],
+                categories: ["gaming", "diseno_arquitectura", "programacion", "promocion"],
                 idealSoftware: "AutoCAD, Revit, Lumion, Blender, SketchUp, Valorant, GTA V, Warzone, Android Studio",
                 rating: 4.9,
                 reviews: 38,
@@ -801,7 +797,7 @@
                 gpu: "GPU Apple M1 de 7 Núcleos integrada",
                 screen: "13.3\" Retina IPS (2560 x 1600) True Tone",
                 extra: "Touch ID, Batería de hasta 18 horas, Chasis de Aluminio",
-                categories: ["apple", "programacion", "diseno", "estudiantes", "promocion"],
+                categories: ["apple", "programacion", "diseno_arquitectura", "estudiantes", "promocion"],
                 idealSoftware: "Xcode, VS Code, Docker, React/Node.js, Photoshop, Illustrator, CapCut Pro, Final Cut",
                 rating: 5.0,
                 reviews: 52,
@@ -847,7 +843,7 @@
                 gpu: "AMD Radeon Graphics",
                 screen: "14\" Full HD Touch 360° NanoEdge",
                 extra: "Bisagra ErgoLift 360°, Ultra ligera (1.5 kg)",
-                categories: ["estudiantes", "diseno", "programacion", "promocion"],
+                categories: ["estudiantes", "diseno_arquitectura", "programacion", "promocion"],
                 idealSoftware: "Diseño Gráfico, Toma de apuntes, Programación Web, Python, Office 365, Canva",
                 rating: 4.8,
                 reviews: 24,
@@ -870,7 +866,7 @@
                 gpu: "AMD Radeon Graphics / Intel Iris Xe",
                 screen: "15.6\" Full HD IPS Táctil 360° Micro-Edge",
                 extra: "Audio Bang & Olufsen, Lector de Huella, Chasis Metálico",
-                categories: ["arquitectura", "diseno", "programacion"],
+                categories: ["diseno_arquitectura", "programacion"],
                 idealSoftware: "Illustrator, Photoshop, AutoCAD 2D/3D, Figma, Multitarea pesada, Presentaciones a clientes",
                 rating: 4.9,
                 reviews: 29,
@@ -916,7 +912,7 @@
                 gpu: "GPU Apple M1 de 8 Núcleos",
                 screen: "13.3\" Retina 500 nits P3 Wide Color",
                 extra: "Touch Bar + Touch ID, Autonomía hasta 20 horas",
-                categories: ["apple", "programacion", "diseno", "arquitectura"],
+                categories: ["apple", "programacion", "diseno_arquitectura"],
                 idealSoftware: "Final Cut Pro, Xcode, Logic Pro, Adobe Premiere, AutoCAD Mac, Desarrollo iOS",
                 rating: 5.0,
                 reviews: 27,
@@ -939,11 +935,11 @@
                 gpu: "NVIDIA GeForce RTX 3060 6GB GDDR6",
                 screen: "15.6\" FHD IPS 165Hz 100% sRGB",
                 extra: "Ideal para Renderizado 3D pesado y Arquitectura Profesional",
-                categories: ["arquitectura", "gaming", "programacion"],
+                categories: ["diseno_arquitectura", "gaming", "programacion"],
                 idealSoftware: "Lumion 12, V-Ray, 3ds Max, Revit, ArchiCAD, Premiere Pro 4K, Cyberpunk 2077",
                 rating: 5.0,
                 reviews: 19,
-                badge: "ESPECIAL ARQUITECTURA",
+                badge: "ESPECIAL DISEÑO & ARQUITECTURA",
                 image: "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=700&q=80"
             }
         ];
@@ -990,15 +986,15 @@
                 spec2Label: "Garantía",
                 spec2Val: "3 Meses Certificados"
             },
-            arquitectura: {
-                icon: "📐",
-                badge: "ESPECIALIDAD: ARQUITECTURA, INGENIERÍA Y RENDER 3D",
-                title: 'Laptops de Alto Rendimiento para <span class="text-cyan-400">Arquitectura y BIM</span>',
-                desc: "Equipos con tarjeta gráfica dedicada (RTX/GTX), procesadores Serie H/Ryzen 7 y 16GB+ de RAM ideales para AutoCAD, Revit, Lumion, SketchUp y V-Ray sin cuelgues.",
+            diseno_arquitectura: {
+                icon: "🎨",
+                badge: "ESPECIALIDAD: DISEÑO, ARQUITECTURA Y RENDER 3D",
+                title: 'Potencia y Color para <span class="text-cyan-400">Diseño & Arquitectura</span>',
+                desc: "Equipos con pantallas de alta fidelidad de color, procesadores Serie H / Apple Silicon y gráficos dedicados ideales para AutoCAD, Revit, Lumion, SketchUp, Suite Adobe y render 3D.",
                 spec1Label: "RAM Recomendada",
                 spec1Val: "16 GB - 32 GB DDR4/5",
-                spec2Label: "Gráficos",
-                spec2Val: "NVIDIA RTX / Radeon"
+                spec2Label: "Gráficos & Pantalla",
+                spec2Val: "NVIDIA RTX / Retina / IPS"
             },
             programacion: {
                 icon: "🧑‍💻",
@@ -1029,16 +1025,6 @@
                 spec1Val: "Ultraligeras (1.3 - 1.5kg)",
                 spec2Label: "Presupuesto",
                 spec2Val: "Desde $330 USD"
-            },
-            diseno: {
-                icon: "🎨",
-                badge: "ESPECIALIDAD: DISEÑO GRÁFICO, EDICIÓN Y TÁCTILES 360°",
-                title: 'Fidelidad de Color y <span class="text-cyan-400">Pantallas Táctiles 360°</span>',
-                desc: "Convertibles 2 en 1 y pantallas Retina para creadores de contenido, diseñadores, agencias de marketing y edición de video profesional.",
-                spec1Label: "Formato",
-                spec1Val: "Táctil 360° y Retina",
-                spec2Label: "Uso",
-                spec2Val: "Suite Adobe & Edición"
             }
         };
 
@@ -1469,11 +1455,11 @@
                 promocion: "🔥 En Promoción",
                 menos400: "💵 Menos de $400",
                 apple: "🍎 Apple MacBook",
-                arquitectura: "📐 Arquitectura",
+                diseno_arquitectura: "🎨 Diseño & Arquitectura",
                 programacion: "🧑‍💻 Programación",
                 gaming: "🎮 Gaming",
                 estudiantes: "🎓 Estudiantes",
-                diseno: "🎨 Diseño & 360°"
+                ofimatica: "💼 Ofimática"
             };
             document.getElementById("modalCategoryPills").innerHTML = product.categories.map(c => 
                 `<span class="text-[11px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full">${catNames[c] || c}</span>`
