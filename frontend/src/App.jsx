@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef } from "react";
 import { 
   Laptop, ShoppingCart, DollarSign, PlusCircle, Search, 
   Camera, Upload, CheckCircle2, AlertCircle, RefreshCw, 
-  ArrowRightLeft, TrendingUp, ShieldAlert, X, Eye, Tag,
+  ArrowRightLeft, TrendingUp, ShieldAlert, X, Eye, EyeOff, Tag,
   Trash2, Star, ArrowUp, ArrowDown, Sparkles, Layers, Image as ImageIcon,
-  Edit
+  Edit, Package, Wallet, MinusCircle, Landmark
 } from "lucide-react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import NotificationToast from "./components/common/NotificationToast.jsx";
@@ -12,6 +12,7 @@ import QrScannerModal from "./components/common/QrScannerModal.jsx";
 import ModalLaptopForm from "./components/inventory/ModalLaptopForm.jsx";
 import ModalNuevoModelo from "./components/inventory/ModalNuevoModelo.jsx";
 import ModalNuevaPantalla from "./components/inventory/ModalNuevaPantalla.jsx";
+import ModalEliminarLaptop from "./components/inventory/ModalEliminarLaptop.jsx";
 import ModalMultimedia from "./components/media/ModalMultimedia.jsx";
 import ModalMovimientoTesoreria from "./components/treasury/ModalMovimientoTesoreria.jsx";
 
@@ -34,6 +35,11 @@ export default function App() {
     saldo_total_billeteras: 0,
     capital_trabajo: 0,
     ganancia_acumulada: 0,
+    capital_en_inventario: 0,
+    valor_venta_inventario: 0,
+    credito_por_cobrar: 0,
+    patrimonio_real_costo: 0,
+    patrimonio_proyectado_venta: 0,
     cuentas: []
   });
   const [movimientos, setMovimientos] = useState([]);
@@ -82,6 +88,7 @@ export default function App() {
   const [modalScannerOpen, setModalScannerOpen] = useState(false);
   const [modalMovimientoOpen, setModalMovimientoOpen] = useState(false);
   const [tipoMovimientoModal, setTipoMovimientoModal] = useState("reinversion_ganancia");
+  const [laptopAEliminar, setLaptopAEliminar] = useState(null);
 
   // Estado Formulario Nueva Laptop
   const [formLaptop, setFormLaptop] = useState({
@@ -105,7 +112,12 @@ export default function App() {
     precio_venta: "",
     precio_oferta: "",
     categorias: "ofimatica",
-    ideal_software: ""
+    ideal_software: "",
+    publicado_tienda: true,
+    origen_registro: "compra_tesoreria",
+    pagos_compra: [{ id_cuenta: "", monto: "", referencia_pago: "" }],
+    id_cuenta_ajuste: "",
+    referencia_ajuste: ""
   });
 
   // Estado Formulario Venta (POS)
@@ -118,18 +130,24 @@ export default function App() {
     ubicacion_cliente: "",
     id_cuenta_destino: "",
     metodo_pago_nombre: "Zelle",
-    referencia_comprobante: ""
+    referencia_comprobante: "",
+    acepta_trade_in: false,
+    monto_trade_in: "",
+    id_equipo_trade_in: "",
+    trade_in_nota: ""
   });
   const [resultadoVenta, setResultadoVenta] = useState(null);
 
   // Estado Formulario Operaciones Tesorería
   const [formTesoreria, setFormTesoreria] = useState({
     monto: "",
+    monto_destino: "",
     id_cuenta_origen: "",
     id_cuenta_destino: "",
     afecta_a: "capital",
     concepto: "",
-    referencia_pago: ""
+    referencia_pago: "",
+    notas: ""
   });
 
   const scannerRef = useRef(null);
@@ -208,7 +226,21 @@ export default function App() {
   const handleRegistrarVenta = async (e) => {
     e.preventDefault();
     if (!ventaLaptopId) return mostrarNotif("error", "Selecciona una laptop para la venta.");
-    if (!formVenta.id_cuenta_destino) return mostrarNotif("error", "Selecciona la cuenta receptora del dinero.");
+
+    const laptopSel = laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId));
+    const precioVentaSel = Number(laptopSel?.precio_venta || 0);
+    const montoTradeIn = formVenta.acepta_trade_in ? parseFloat(formVenta.monto_trade_in || 0) : 0;
+
+    if (formVenta.acepta_trade_in) {
+      if (!Number.isFinite(montoTradeIn) || montoTradeIn <= 0 || montoTradeIn > precioVentaSel) {
+        return mostrarNotif("error", `El monto de Trade-In debe ser mayor a $0 y menor o igual a $${precioVentaSel.toFixed(2)}.`);
+      }
+    }
+
+    const montoLiquido = Math.max(0, +(precioVentaSel - montoTradeIn).toFixed(2));
+    if (montoLiquido > 0 && !formVenta.id_cuenta_destino) {
+      return mostrarNotif("error", "Selecciona la cuenta receptora del saldo líquido.");
+    }
 
     setLoading(true);
     try {
@@ -216,9 +248,21 @@ export default function App() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id_equipo: parseInt(ventaLaptopId),
-          ...formVenta,
-          id_cuenta_destino: parseInt(formVenta.id_cuenta_destino)
+          id_equipo: parseInt(ventaLaptopId, 10),
+          nombre_cliente: formVenta.nombre_cliente,
+          cedula_cliente: formVenta.cedula_cliente,
+          telefono_cliente: formVenta.telefono_cliente,
+          correo_cliente: formVenta.correo_cliente,
+          ubicacion_cliente: formVenta.ubicacion_cliente,
+          id_cuenta_destino: montoLiquido > 0 && formVenta.id_cuenta_destino ? parseInt(formVenta.id_cuenta_destino, 10) : null,
+          metodo_pago_nombre: montoLiquido === 0 && montoTradeIn > 0 ? "Trade-In 100%" : formVenta.metodo_pago_nombre,
+          referencia_comprobante: formVenta.referencia_comprobante,
+          monto_trade_in: montoTradeIn,
+          id_equipo_trade_in:
+            formVenta.acepta_trade_in && formVenta.id_equipo_trade_in
+              ? parseInt(formVenta.id_equipo_trade_in, 10)
+              : null,
+          trade_in_nota: formVenta.acepta_trade_in ? (formVenta.trade_in_nota?.trim() || null) : null
         })
       });
       const data = await res.json();
@@ -235,7 +279,11 @@ export default function App() {
         ubicacion_cliente: "",
         id_cuenta_destino: "",
         metodo_pago_nombre: "Zelle",
-        referencia_comprobante: ""
+        referencia_comprobante: "",
+        acepta_trade_in: false,
+        monto_trade_in: "",
+        id_equipo_trade_in: "",
+        trade_in_nota: ""
       });
       cargarTodo();
     } catch (err) {
@@ -251,25 +299,85 @@ export default function App() {
     if (!formLaptop.id_modelo) return mostrarNotif("error", "Selecciona el modelo de laptop.");
     if (!formLaptop.id_pantalla) return mostrarNotif("error", "Selecciona las especificaciones de pantalla.");
 
+    const isEditing = Boolean(equipoAEditar);
+    const precioCompra = parseFloat(formLaptop.precio_compra);
+
+    if (!isEditing && formLaptop.origen_registro === "compra_tesoreria") {
+      const pagos = Array.isArray(formLaptop.pagos_compra) ? formLaptop.pagos_compra : [];
+      if (!Number.isFinite(precioCompra) || precioCompra <= 0) {
+        return mostrarNotif("error", "El precio de compra debe ser mayor a $0 para compras con Tesorería.");
+      }
+      if (pagos.length === 0) {
+        return mostrarNotif("error", "Indica al menos una billetera de pago.");
+      }
+      let suma = 0;
+      for (const p of pagos) {
+        if (!p.id_cuenta) return mostrarNotif("error", "Elige la billetera en cada fila de pago.");
+        const m = parseFloat(p.monto);
+        if (!Number.isFinite(m) || m <= 0) return mostrarNotif("error", "Cada monto de pago debe ser mayor a $0.");
+        suma += m;
+      }
+      if (Math.abs(+suma.toFixed(2) - +precioCompra.toFixed(2)) > 0.01) {
+        return mostrarNotif(
+          "error",
+          `La suma de billeteras ($${suma.toFixed(2)}) debe coincidir con el precio de compra ($${precioCompra.toFixed(2)}).`
+        );
+      }
+    }
+
     setLoading(true);
     try {
-      const isEditing = Boolean(equipoAEditar);
       const url = isEditing ? `${API_BASE}/laptops/${equipoAEditar.id_equipo}` : `${API_BASE}/laptops`;
       const method = isEditing ? "PUT" : "POST";
+
+      const payloadBase = {
+        codigo_interno: formLaptop.codigo_interno,
+        serial_fabricante: formLaptop.serial_fabricante,
+        id_modelo: parseInt(formLaptop.id_modelo, 10),
+        id_pantalla: parseInt(formLaptop.id_pantalla, 10),
+        ram_gb: parseInt(formLaptop.ram_gb, 10),
+        ram_detalles: formLaptop.ram_detalles,
+        almacenamiento_gb: parseInt(formLaptop.almacenamiento_gb, 10),
+        almacenamiento_detalles: formLaptop.almacenamiento_detalles,
+        condicion: formLaptop.condicion,
+        grado_estetico: formLaptop.grado_estetico,
+        salud_bateria_porcentaje: parseInt(formLaptop.salud_bateria_porcentaje, 10),
+        ciclos_bateria: parseInt(formLaptop.ciclos_bateria, 10),
+        detalles_observaciones: formLaptop.detalles_observaciones,
+        caja: Boolean(formLaptop.caja),
+        cargador: Boolean(formLaptop.cargador),
+        garantia_meses: parseInt(formLaptop.garantia_meses, 10),
+        precio_compra: precioCompra,
+        precio_venta: parseFloat(formLaptop.precio_venta),
+        precio_oferta: formLaptop.precio_oferta ? parseFloat(formLaptop.precio_oferta) : null,
+        categorias: formLaptop.categorias || "",
+        ideal_software: formLaptop.ideal_software || "",
+        publicado_tienda: formLaptop.publicado_tienda !== false
+      };
+
+      const payload = isEditing
+        ? {
+            ...payloadBase,
+            id_cuenta_ajuste: formLaptop.id_cuenta_ajuste ? parseInt(formLaptop.id_cuenta_ajuste, 10) : null,
+            referencia_ajuste: formLaptop.referencia_ajuste?.trim() || null
+          }
+        : {
+            ...payloadBase,
+            origen_registro: formLaptop.origen_registro || "compra_tesoreria",
+            pagos_compra:
+              (formLaptop.origen_registro || "compra_tesoreria") === "compra_tesoreria"
+                ? formLaptop.pagos_compra.map((p) => ({
+                    id_cuenta: parseInt(p.id_cuenta, 10),
+                    monto: parseFloat(p.monto),
+                    referencia_pago: p.referencia_pago?.trim() || null
+                  }))
+                : []
+          };
 
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...formLaptop,
-          id_modelo: parseInt(formLaptop.id_modelo),
-          id_pantalla: parseInt(formLaptop.id_pantalla),
-          precio_compra: parseFloat(formLaptop.precio_compra),
-          precio_venta: parseFloat(formLaptop.precio_venta),
-          precio_oferta: formLaptop.precio_oferta ? parseFloat(formLaptop.precio_oferta) : null,
-          categorias: formLaptop.categorias || "",
-          ideal_software: ""
-        })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Error guardando laptop");
@@ -308,13 +416,27 @@ export default function App() {
       precio_venta: "",
       precio_oferta: "",
       categorias: "ofimatica",
-      ideal_software: ""
+      ideal_software: "",
+      publicado_tienda: true,
+      origen_registro: "compra_tesoreria",
+      pagos_compra: [
+        {
+          id_cuenta: tesoreria.cuentas?.[0]?.id_cuenta ? String(tesoreria.cuentas[0].id_cuenta) : "",
+          monto: "",
+          referencia_pago: ""
+        }
+      ],
+      id_cuenta_ajuste: "",
+      referencia_ajuste: ""
     });
     setModalLaptopOpen(true);
   };
 
   const abrirModalEditarLaptop = (lap) => {
     setEquipoAEditar(lap);
+    const cuentaUnica = Array.isArray(lap.pagos_compra) && lap.pagos_compra.length === 1
+      ? String(lap.pagos_compra[0].id_cuenta)
+      : "";
     setFormLaptop({
       codigo_interno: lap.codigo_interno || "",
       serial_fabricante: lap.serial_fabricante || "",
@@ -336,29 +458,56 @@ export default function App() {
       precio_venta: lap.precio_venta || "",
       precio_oferta: lap.precio_oferta || "",
       categorias: lap.categorias || "",
-      ideal_software: lap.ideal_software || ""
+      ideal_software: lap.ideal_software || "",
+      publicado_tienda: lap.publicado_tienda !== false,
+      origen_registro: lap.origen_registro || "compra_tesoreria",
+      pagos_compra: lap.pagos_compra || [],
+      id_cuenta_ajuste: cuentaUnica,
+      referencia_ajuste: ""
     });
     setModalLaptopOpen(true);
   };
 
-  const handleEliminarLaptop = async (lap) => {
-    const confirmar = window.confirm(`¿Estás seguro de eliminar el equipo [${lap.codigo_interno}] (${lap.marca} ${lap.modelo}) del inventario?\n\nEsta acción no se puede deshacer.`);
-    if (!confirmar) return;
-
+  const handleConfirmarEliminarLaptop = async (idEquipo, payload) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/laptops/${lap.id_equipo}`, {
-        method: "DELETE"
+      const res = await fetch(`${API_BASE}/laptops/${idEquipo}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Error eliminando laptop");
 
-      mostrarNotif("exito", data.message || `Equipo ${lap.codigo_interno} eliminado.`);
+      setLaptopAEliminar(null);
+      mostrarNotif("exito", data.message || "Equipo eliminado del inventario.");
       cargarTodo();
     } catch (err) {
       mostrarNotif("error", err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleToggleVisibilidad = async (lap) => {
+    const nuevoEstado = lap.publicado_tienda === false;
+    try {
+      const res = await fetch(`${API_BASE}/laptops/${lap.id_equipo}/visibilidad`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publicado_tienda: nuevoEstado })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Error cambiando visibilidad");
+      mostrarNotif(
+        "exito",
+        nuevoEstado
+          ? `${lap.codigo_interno} ahora es visible en la tienda pública.`
+          : `${lap.codigo_interno} oculto en la tienda pública (en tránsito/revisión).`
+      );
+      cargarTodo();
+    } catch (err) {
+      mostrarNotif("error", err.message);
     }
   };
 
@@ -584,19 +733,33 @@ export default function App() {
         body: JSON.stringify({
           tipo_movimiento: tipoMovimientoModal,
           monto: parseFloat(formTesoreria.monto),
-          id_cuenta_origen: formTesoreria.id_cuenta_origen ? parseInt(formTesoreria.id_cuenta_origen) : null,
-          id_cuenta_destino: formTesoreria.id_cuenta_destino ? parseInt(formTesoreria.id_cuenta_destino) : null,
+          monto_destino:
+            tipoMovimientoModal === "transferencia_cuentas" && formTesoreria.monto_destino !== ""
+              ? parseFloat(formTesoreria.monto_destino)
+              : null,
+          id_cuenta_origen: formTesoreria.id_cuenta_origen ? parseInt(formTesoreria.id_cuenta_origen, 10) : null,
+          id_cuenta_destino: formTesoreria.id_cuenta_destino ? parseInt(formTesoreria.id_cuenta_destino, 10) : null,
           afecta_a: formTesoreria.afecta_a,
           concepto: formTesoreria.concepto,
-          referencia_pago: formTesoreria.referencia_pago
+          referencia_pago: formTesoreria.referencia_pago || null,
+          notas: formTesoreria.notas?.trim() || null
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Error registrando movimiento");
 
-      mostrarNotif("exito", "Operación registrada en el libro diario.");
+      mostrarNotif("exito", data.message || "Operación registrada en el libro diario.");
       setModalMovimientoOpen(false);
-      setFormTesoreria({ monto: "", id_cuenta_origen: "", id_cuenta_destino: "", afecta_a: "capital", concepto: "", referencia_pago: "" });
+      setFormTesoreria({
+        monto: "",
+        monto_destino: "",
+        id_cuenta_origen: "",
+        id_cuenta_destino: "",
+        afecta_a: "capital",
+        concepto: "",
+        referencia_pago: "",
+        notas: ""
+      });
       cargarTodo();
     } catch (err) {
       mostrarNotif("error", err.message);
@@ -795,23 +958,120 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Opción Parte de Pago (Trade-In) */}
+                {ventaLaptopId && (() => {
+                  const lapSel = laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId));
+                  const precioSel = Number(lapSel?.precio_venta || 0);
+                  const tiVal = formVenta.acepta_trade_in ? (parseFloat(formVenta.monto_trade_in) || 0) : 0;
+                  const saldoRestante = Math.max(0, +(precioSel - tiVal).toFixed(2));
+                  return (
+                    <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                      <label className="flex items-center justify-between cursor-pointer min-h-[36px]">
+                        <div>
+                          <span className="text-xs font-semibold text-purple-200 block">
+                            ¿Recibe equipo como Parte de Pago (Trade-In)?
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            Descuenta el equipo recibido del monto líquido en billetera.
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={formVenta.acepta_trade_in}
+                          onChange={(e) =>
+                            setFormVenta({
+                              ...formVenta,
+                              acepta_trade_in: e.target.checked,
+                              monto_trade_in: e.target.checked ? formVenta.monto_trade_in : "",
+                              id_equipo_trade_in: e.target.checked ? formVenta.id_equipo_trade_in : ""
+                            })
+                          }
+                          className="w-4 h-4 rounded accent-purple-500"
+                        />
+                      </label>
+
+                      {formVenta.acepta_trade_in && (
+                        <div className="space-y-2.5 pt-2 border-t border-slate-800">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">Valor reconocido Trade-In ($) *</label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                max={precioSel}
+                                placeholder="Ej: 250.00"
+                                value={formVenta.monto_trade_in}
+                                onChange={(e) => setFormVenta({ ...formVenta, monto_trade_in: e.target.value })}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono min-h-[40px]"
+                                required
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">Vincular SKU en Inventario (Opcional)</label>
+                              <select
+                                value={formVenta.id_equipo_trade_in}
+                                onChange={(e) => setFormVenta({ ...formVenta, id_equipo_trade_in: e.target.value })}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white min-h-[40px]"
+                              >
+                                <option value="">-- Sin vincular aún --</option>
+                                {laptops
+                                  .filter((l) => String(l.id_equipo) !== String(ventaLaptopId))
+                                  .map((l) => (
+                                    <option key={l.id_equipo} value={l.id_equipo}>
+                                      [{l.codigo_interno}] {l.marca} {l.modelo}
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Nota del Trade-In (Ej: MacBook Air M1 recibida por $250)"
+                            value={formVenta.trade_in_nota}
+                            onChange={(e) => setFormVenta({ ...formVenta, trade_in_nota: e.target.value })}
+                            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                          />
+                          <div className="flex justify-between items-center text-[11px] bg-slate-900 rounded-lg px-3 py-1.5 border border-slate-800">
+                            <span className="text-slate-400">Precio venta: <strong>${precioSel.toFixed(2)}</strong></span>
+                            <span className="text-emerald-400 font-bold">Líquido a cobrar en billetera: ${saldoRestante.toFixed(2)}</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Cuenta Receptora y Método de Pago */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Cuenta Receptora de Fondos *</label>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                      Cuenta Receptora de Fondos{" "}
+                      {formVenta.acepta_trade_in &&
+                      Number(laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId))?.precio_venta || 0) -
+                        (parseFloat(formVenta.monto_trade_in) || 0) <= 0
+                        ? "(Opcional - 100% Trade-In)"
+                        : "*"}
+                    </label>
                     <select
                       value={formVenta.id_cuenta_destino}
                       onChange={(e) => {
                         const id = e.target.value;
-                        const cuentaObj = tesoreria.cuentas.find((c) => c.id_cuenta === parseInt(id));
+                        const cuentaObj = tesoreria.cuentas.find((c) => c.id_cuenta === parseInt(id, 10));
                         setFormVenta({
                           ...formVenta,
                           id_cuenta_destino: id,
                           metodo_pago_nombre: cuentaObj ? cuentaObj.nombre : "Zelle"
                         });
                       }}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500"
-                      required
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500 min-h-[44px]"
+                      required={
+                        !(
+                          formVenta.acepta_trade_in &&
+                          Number(laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId))?.precio_venta || 0) -
+                            (parseFloat(formVenta.monto_trade_in) || 0) <= 0
+                        )
+                      }
                     >
                       <option value="">-- Elige cuenta bancaria / wallet --</option>
                       {tesoreria.cuentas.map((c) => (
@@ -828,7 +1088,7 @@ export default function App() {
                       placeholder="Ej: #Ref 987410"
                       value={formVenta.referencia_comprobante}
                       onChange={(e) => setFormVenta({ ...formVenta, referencia_comprobante: e.target.value })}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500 min-h-[44px]"
                     />
                   </div>
                 </div>
@@ -871,6 +1131,12 @@ export default function App() {
                       <span>Ganancia Líquida:</span>
                       <span className="font-semibold">+${resultadoVenta.desglose.ganancia_neta.toFixed(2)}</span>
                     </div>
+                    {resultadoVenta.desglose.monto_trade_in > 0 && (
+                      <div className="flex justify-between text-purple-300">
+                        <span>Recibido en Trade-In:</span>
+                        <span className="font-semibold">${resultadoVenta.desglose.monto_trade_in.toFixed(2)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-slate-300 border-t border-slate-800 pt-1.5">
                       <span>Cuenta Receptora:</span>
                       <span className="font-semibold">{resultadoVenta.desglose.cuenta_receptora}</span>
@@ -985,19 +1251,26 @@ export default function App() {
                   }`}
                 >
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-xs font-bold bg-slate-800 text-indigo-300 px-2.5 py-1 rounded-lg border border-slate-700">
                         {lap.codigo_interno}
                       </span>
-                      <span
-                        className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                          lap.estado === "disponible"
-                            ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                            : "bg-slate-700 text-slate-400"
-                        }`}
-                      >
-                        {lap.estado.toUpperCase()}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {lap.estado === "disponible" && lap.publicado_tienda === false && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            OCULTA
+                          </span>
+                        )}
+                        <span
+                          className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                            lap.estado === "disponible"
+                              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                              : "bg-slate-700 text-slate-400"
+                          }`}
+                        >
+                          {lap.estado.toUpperCase()}
+                        </span>
+                      </div>
                     </div>
 
                     <div>
@@ -1005,16 +1278,25 @@ export default function App() {
                       <p className="text-xs text-slate-400">{lap.cpu} • {lap.ram_gb}GB • {lap.almacenamiento_detalles || `${lap.almacenamiento_gb}GB`}</p>
                     </div>
 
-                    {/* Precios y Condición */}
-                    <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-800/80">
+                    {/* Precios, Condición y Origen */}
+                    <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-800/80 gap-2">
                       <div>
                         <span className="text-slate-400">Venta: </span>
                         <span className="text-emerald-400 font-bold text-sm">${lap.precio_venta.toFixed(2)}</span>
                         <span className="text-slate-500 text-[10px] ml-1">(Costo: ${lap.precio_compra.toFixed(2)})</span>
                       </div>
-                      <span className="text-slate-300 font-medium capitalize bg-slate-800 px-2 py-0.5 rounded">
-                        {lap.condicion}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                          {lap.origen_registro === "compra_tesoreria"
+                            ? "Tesorería"
+                            : lap.origen_registro === "parte_de_pago"
+                            ? "Trade-In"
+                            : "Inicial"}
+                        </span>
+                        <span className="text-slate-300 font-medium capitalize bg-slate-800 px-2 py-0.5 rounded">
+                          {lap.condicion}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -1022,24 +1304,45 @@ export default function App() {
                   <div className="flex items-center gap-1.5 pt-4 mt-3 border-t border-slate-800">
                     <button
                       onClick={() => abrirModalMultimedia(lap)}
-                      className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition"
+                      className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 transition min-h-[36px]"
                       title="Administrar Fotos y Videos"
                     >
                       <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
                       <span>Fotos ({lap.imagenes?.length || 0})</span>
                     </button>
+                    {lap.estado === "disponible" && (
+                      <button
+                        onClick={() => handleToggleVisibilidad(lap)}
+                        className={`p-2 rounded-lg border transition min-h-[36px] ${
+                          lap.publicado_tienda === false
+                            ? "bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25"
+                            : "bg-slate-800 border-slate-700 text-emerald-400 hover:bg-emerald-500/15"
+                        }`}
+                        title={
+                          lap.publicado_tienda === false
+                            ? "Oculto en tienda (clic para publicar)"
+                            : "Publicado en tienda (clic para ocultar)"
+                        }
+                      >
+                        {lap.publicado_tienda === false ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
                     <button
                       onClick={() => abrirModalEditarLaptop(lap)}
-                      className="bg-slate-800 hover:bg-indigo-600/30 hover:border-indigo-500/50 text-indigo-300 border border-slate-700 p-2 rounded-lg transition"
+                      className="bg-slate-800 hover:bg-indigo-600/30 hover:border-indigo-500/50 text-indigo-300 border border-slate-700 p-2 rounded-lg transition min-h-[36px]"
                       title="Editar especificaciones y precios"
                     >
                       <Edit className="w-3.5 h-3.5" />
                     </button>
                     {lap.estado === "disponible" && (
                       <button
-                        onClick={() => handleEliminarLaptop(lap)}
-                        className="bg-slate-800 hover:bg-rose-600/30 hover:border-rose-500/50 text-rose-400 border border-slate-700 p-2 rounded-lg transition"
-                        title="Eliminar laptop del inventario"
+                        onClick={() => setLaptopAEliminar(lap)}
+                        className="bg-slate-800 hover:bg-rose-600/30 hover:border-rose-500/50 text-rose-400 border border-slate-700 p-2 rounded-lg transition min-h-[36px]"
+                        title="Eliminar laptop y reintegrar a Tesorería"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1050,7 +1353,7 @@ export default function App() {
                           setVentaLaptopId(lap.id_equipo);
                           setActiveTab("pos");
                         }}
-                        className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1 transition shrink-0"
+                        className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1 transition shrink-0 min-h-[36px]"
                         title="Vender en POS"
                       >
                         <ShoppingCart className="w-3.5 h-3.5" /> Vender
@@ -1068,35 +1371,81 @@ export default function App() {
         {/* ============================================================== */}
         {activeTab === "tesoreria" && (
           <div className="space-y-6">
-            {/* Ecuación Patrimonial */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Ecuación Patrimonial Consolidada */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
-                <span className="text-xs font-semibold text-slate-400 uppercase">Saldo Total Billeteras</span>
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-400 uppercase">
+                  <span>Liquidez en Billeteras</span>
+                  <Wallet className="w-4 h-4 text-indigo-400" />
+                </div>
                 <p className="text-2xl font-black text-white mt-1">
                   ${tesoreria.saldo_total_billeteras.toFixed(2)}
                 </p>
-                <span className="text-[11px] text-slate-500">Liquidez disponible en cuentas</span>
+                <span className="text-[11px] text-slate-500">
+                  Cuadre: Cap + Gan = ${(tesoreria.capital_trabajo + tesoreria.ganancia_acumulada).toFixed(2)}
+                </span>
               </div>
+
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
-                <span className="text-xs font-semibold text-blue-400 uppercase">Capital de Trabajo</span>
-                <p className="text-2xl font-black text-blue-300 mt-1">
-                  ${tesoreria.capital_trabajo.toFixed(2)}
+                <div className="flex items-center justify-between text-xs font-semibold text-purple-400 uppercase">
+                  <span>Capital en Inventario</span>
+                  <Package className="w-4 h-4 text-purple-400" />
+                </div>
+                <p className="text-2xl font-black text-purple-300 mt-1">
+                  ${Number(tesoreria.capital_en_inventario || 0).toFixed(2)}
                 </p>
-                <span className="text-[11px] text-slate-500">Fondo para reponer laptops</span>
+                <span className="text-[11px] text-slate-400">
+                  Valor venta stock: <strong className="text-purple-200">${Number(tesoreria.valor_venta_inventario || 0).toFixed(2)}</strong>
+                </span>
               </div>
+
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
-                <span className="text-xs font-semibold text-emerald-400 uppercase">Ganancia Acumulada</span>
-                <p className="text-2xl font-black text-emerald-300 mt-1">
-                  ${tesoreria.ganancia_acumulada.toFixed(2)}
+                <div className="flex items-center justify-between text-xs font-semibold text-amber-400 uppercase">
+                  <span>Crédito por Cobrar</span>
+                  <TrendingUp className="w-4 h-4 text-amber-400" />
+                </div>
+                <p className="text-2xl font-black text-amber-300 mt-1">
+                  ${Number(tesoreria.credito_por_cobrar || 0).toFixed(2)}
                 </p>
-                <span className="text-[11px] text-slate-500">Utilidad neta disponible</span>
+                <span className="text-[11px] text-slate-500">Cuotas pendientes por contratos</span>
+              </div>
+
+              <div className="bg-gradient-to-br from-slate-900 to-indigo-950/60 border border-indigo-500/30 rounded-2xl p-4 shadow-lg">
+                <div className="flex items-center justify-between text-xs font-semibold text-indigo-300 uppercase">
+                  <span>Patrimonio Real (Costo)</span>
+                  <Landmark className="w-4 h-4 text-indigo-400" />
+                </div>
+                <p className="text-2xl font-black text-white mt-1">
+                  ${Number(tesoreria.patrimonio_real_costo || 0).toFixed(2)}
+                </p>
+                <span className="text-[11px] text-indigo-200/80">
+                  Proyección venta total: <strong className="text-emerald-300">${Number(tesoreria.patrimonio_proyectado_venta || 0).toFixed(2)}</strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Desglose Contable de Liquidez */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-slate-900 border border-blue-500/20 rounded-2xl p-4 flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-semibold text-blue-400 uppercase">Capital de Trabajo Líquido</span>
+                  <p className="text-[11px] text-slate-500 mt-0.5">Fondo operativo líquido disponible para reposición</p>
+                </div>
+                <p className="text-xl font-black text-blue-300">${tesoreria.capital_trabajo.toFixed(2)}</p>
+              </div>
+              <div className="bg-slate-900 border border-emerald-500/20 rounded-2xl p-4 flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-semibold text-emerald-400 uppercase">Ganancia Acumulada</span>
+                  <p className="text-[11px] text-slate-500 mt-0.5">Utilidad neta disponible para retiro o reinversión</p>
+                </div>
+                <p className="text-xl font-black text-emerald-300">${tesoreria.ganancia_acumulada.toFixed(2)}</p>
               </div>
             </div>
 
             {/* Billeteras y Acciones Rápidas */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Cuentas / Billeteras */}
-              <div className="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-sm text-white">Billeteras Activas</h3>
                   <span className="text-xs text-slate-400">{tesoreria.cuentas.length} cuentas registradas</span>
@@ -1115,52 +1464,74 @@ export default function App() {
               </div>
 
               {/* Botones de Operaciones Financieras */}
-              <div className="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+              <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
                 <h3 className="font-bold text-sm text-white">Operaciones de Libro Diario</h3>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <button
+                    onClick={() => {
+                      setTipoMovimientoModal("inyeccion_capital");
+                      setModalMovimientoOpen(true);
+                    }}
+                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition min-h-[76px]"
+                  >
+                    <PlusCircle className="w-4 h-4 text-emerald-400 mb-1" />
+                    <p className="text-xs font-bold text-white">Inyección Capital</p>
+                    <p className="text-[10px] text-slate-400">Aporte a billetera</p>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setTipoMovimientoModal("retiro_capital");
+                      setModalMovimientoOpen(true);
+                    }}
+                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition min-h-[76px]"
+                  >
+                    <MinusCircle className="w-4 h-4 text-rose-400 mb-1" />
+                    <p className="text-xs font-bold text-white">Retiro Capital</p>
+                    <p className="text-[10px] text-slate-400">Salida de fondo base</p>
+                  </button>
                   <button
                     onClick={() => {
                       setTipoMovimientoModal("reinversion_ganancia");
                       setModalMovimientoOpen(true);
                     }}
-                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition"
+                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition min-h-[76px]"
                   >
                     <TrendingUp className="w-4 h-4 text-blue-400 mb-1" />
                     <p className="text-xs font-bold text-white">Reinversión</p>
-                    <p className="text-[10px] text-slate-400">Ganancia $\rightarrow$ Capital</p>
+                    <p className="text-[10px] text-slate-400">Ganancia → Capital</p>
                   </button>
                   <button
                     onClick={() => {
                       setTipoMovimientoModal("retiro_ganancia");
                       setModalMovimientoOpen(true);
                     }}
-                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition"
+                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition min-h-[76px]"
                   >
                     <DollarSign className="w-4 h-4 text-emerald-400 mb-1" />
-                    <p className="text-xs font-bold text-white">Retiro de Ganancias</p>
-                    <p className="text-[10px] text-slate-400">Retiro personal del dueño</p>
+                    <p className="text-xs font-bold text-white">Retiro Ganancias</p>
+                    <p className="text-[10px] text-slate-400">Utilidad del dueño</p>
                   </button>
                   <button
                     onClick={() => {
                       setTipoMovimientoModal("gasto_operativo");
                       setModalMovimientoOpen(true);
                     }}
-                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition"
+                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition min-h-[76px]"
                   >
                     <Tag className="w-4 h-4 text-amber-400 mb-1" />
                     <p className="text-xs font-bold text-white">Gasto Operativo</p>
-                    <p className="text-[10px] text-slate-400">Flete, delivery, empaque</p>
+                    <p className="text-[10px] text-slate-400">Flete, delivery, local</p>
                   </button>
                   <button
                     onClick={() => {
                       setTipoMovimientoModal("transferencia_cuentas");
                       setModalMovimientoOpen(true);
                     }}
-                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition"
+                    className="p-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left transition min-h-[76px]"
                   >
                     <ArrowRightLeft className="w-4 h-4 text-purple-400 mb-1" />
                     <p className="text-xs font-bold text-white">Transferencia</p>
-                    <p className="text-[10px] text-slate-400">Mover entre cuentas</p>
+                    <p className="text-[10px] text-slate-400">Mover + spread/fee</p>
                   </button>
                 </div>
               </div>
@@ -1175,8 +1546,10 @@ export default function App() {
                     <tr>
                       <th className="p-2.5">Fecha</th>
                       <th className="p-2.5">Tipo</th>
+                      <th className="p-2.5">Billetera(s)</th>
                       <th className="p-2.5">Concepto</th>
-                      <th className="p-2.5">Monto Total</th>
+                      <th className="p-2.5">Monto</th>
+                      <th className="p-2.5 text-amber-400">Comisión</th>
                       <th className="p-2.5 text-blue-400">Imp. Capital</th>
                       <th className="p-2.5 text-emerald-400">Imp. Ganancia</th>
                     </tr>
@@ -1184,14 +1557,33 @@ export default function App() {
                   <tbody className="divide-y divide-slate-800">
                     {movimientos.map((m) => (
                       <tr key={m.id_transaccion} className="hover:bg-slate-800/40">
-                        <td className="p-2.5 text-slate-400">{new Date(m.fecha).toLocaleDateString()}</td>
-                        <td className="p-2.5 font-semibold text-slate-300">{m.tipo_movimiento}</td>
-                        <td className="p-2.5 text-slate-200">{m.concepto}</td>
-                        <td className="p-2.5 font-bold text-white">${m.monto_total.toFixed(2)}</td>
-                        <td className={`p-2.5 font-semibold ${m.impacto_capital >= 0 ? "text-blue-400" : "text-rose-400"}`}>
+                        <td className="p-2.5 text-slate-400 whitespace-nowrap">{new Date(m.fecha).toLocaleDateString()}</td>
+                        <td className="p-2.5 font-semibold text-slate-300 whitespace-nowrap">{m.tipo_movimiento}</td>
+                        <td className="p-2.5 text-slate-400 whitespace-nowrap">
+                          {m.cuenta_origen && m.cuenta_destino
+                            ? `${m.cuenta_origen} → ${m.cuenta_destino}`
+                            : m.cuenta_origen
+                            ? `Sale: ${m.cuenta_origen}`
+                            : m.cuenta_destino
+                            ? `Entra: ${m.cuenta_destino}`
+                            : "-"}
+                        </td>
+                        <td className="p-2.5 text-slate-200">
+                          <span>{m.concepto}</span>
+                          {m.referencia && (
+                            <span className="ml-1.5 text-[10px] font-mono bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded">
+                              {m.referencia}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-2.5 font-bold text-white whitespace-nowrap">${m.monto_total.toFixed(2)}</td>
+                        <td className="p-2.5 font-semibold text-amber-300 whitespace-nowrap">
+                          {Number(m.comision_monto || 0) > 0 ? `$${Number(m.comision_monto).toFixed(2)}` : "-"}
+                        </td>
+                        <td className={`p-2.5 font-semibold whitespace-nowrap ${m.impacto_capital >= 0 ? "text-blue-400" : "text-rose-400"}`}>
                           {m.impacto_capital !== 0 ? `${m.impacto_capital > 0 ? "+" : ""}$${m.impacto_capital.toFixed(2)}` : "-"}
                         </td>
-                        <td className={`p-2.5 font-semibold ${m.impacto_ganancia >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        <td className={`p-2.5 font-semibold whitespace-nowrap ${m.impacto_ganancia >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                           {m.impacto_ganancia !== 0 ? `${m.impacto_ganancia > 0 ? "+" : ""}$${m.impacto_ganancia.toFixed(2)}` : "-"}
                         </td>
                       </tr>
@@ -1225,6 +1617,17 @@ export default function App() {
           setModalNuevoModeloOpen(true);
         }}
         onOpenNuevaPantalla={() => setModalNuevaPantallaOpen(true)}
+        cuentas={tesoreria.cuentas}
+      />
+
+      {/* MODAL: ELIMINAR LAPTOP CON REINTEGRO FLEXIBLE */}
+      <ModalEliminarLaptop
+        isOpen={Boolean(laptopAEliminar)}
+        onClose={() => setLaptopAEliminar(null)}
+        laptop={laptopAEliminar}
+        cuentas={tesoreria.cuentas}
+        loading={loading}
+        onConfirmarEliminar={handleConfirmarEliminarLaptop}
       />
 
       {/* MODAL: GESTOR INTERACTIVO DE MULTIMEDIA (FOTOS / VIDEOS) */}

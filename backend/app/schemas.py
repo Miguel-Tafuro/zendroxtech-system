@@ -71,6 +71,12 @@ class MultimediaSchema(BaseModel):
     class Config:
         from_attributes = True
 
+class PagoCuentaItem(BaseModel):
+    id_cuenta: int
+    monto: float
+    referencia_pago: Optional[str] = None
+
+
 class EquipoCreate(BaseModel):
     codigo_interno: str
     serial_fabricante: Optional[str] = None
@@ -93,6 +99,9 @@ class EquipoCreate(BaseModel):
     precio_oferta: Optional[float] = None
     categorias: Optional[str] = None
     ideal_software: Optional[str] = None
+    publicado_tienda: bool = True
+    origen_registro: str = "inventario_inicial" # 'compra_tesoreria' | 'inventario_inicial' | 'parte_de_pago'
+    pagos_compra: List[PagoCuentaItem] = []
 
 class EquipoUpdate(BaseModel):
     codigo_interno: Optional[str] = None
@@ -115,8 +124,23 @@ class EquipoUpdate(BaseModel):
     precio_venta: Optional[float] = None
     precio_oferta: Optional[float] = None
     estado: Optional[str] = None
+    publicado_tienda: Optional[bool] = None
     categorias: Optional[str] = None
     ideal_software: Optional[str] = None
+    id_cuenta_ajuste: Optional[int] = None
+    referencia_ajuste: Optional[str] = None
+
+
+class EquipoDeleteRequest(BaseModel):
+    devolver_dinero: bool = True
+    reembolsos: List[PagoCuentaItem] = []
+    comision_retenida: float = 0.0
+    notas: Optional[str] = None
+
+
+class EquipoVisibilidadUpdate(BaseModel):
+    publicado_tienda: bool
+
 
 class EquipoResponse(BaseModel):
     id_equipo: int
@@ -146,6 +170,8 @@ class EquipoResponse(BaseModel):
     precio_venta: float
     precio_oferta: Optional[float]
     estado: str
+    publicado_tienda: bool = True
+    origen_registro: str = "inventario_inicial"
     fecha_ingreso: datetime
     imagenes: List[str] = []
     categorias: Optional[str] = None
@@ -191,9 +217,12 @@ class VentaCreate(BaseModel):
     telefono_cliente: str
     correo_cliente: Optional[str] = ""
     ubicacion_cliente: str
-    id_cuenta_destino: int
-    metodo_pago_nombre: str
+    id_cuenta_destino: Optional[int] = None
+    metodo_pago_nombre: str = "Zelle"
     referencia_comprobante: Optional[str] = None
+    monto_trade_in: float = 0.0
+    id_equipo_trade_in: Optional[int] = None
+    trade_in_nota: Optional[str] = None
 
 class VentaResponse(BaseModel):
     id_venta: int
@@ -245,6 +274,7 @@ class MovimientoTesoreriaCreate(BaseModel):
     id_cuenta_origen: Optional[int] = None
     id_cuenta_destino: Optional[int] = None
     monto: float
+    monto_destino: Optional[float] = None # Para transferencias con spread / comisión (ej: 100 USDT -> 98 o 102 Zinli)
     afecta_a: Optional[str] = "capital" # 'capital' o 'ganancia'
     concepto: str
     referencia_pago: Optional[str] = None
@@ -254,4 +284,9 @@ class BalancePatrimonioResponse(BaseModel):
     saldo_total_billeteras: float
     capital_trabajo: float
     ganancia_acumulada: float
+    capital_en_inventario: float = 0.0
+    valor_venta_inventario: float = 0.0
+    credito_por_cobrar: float = 0.0
+    patrimonio_real_costo: float = 0.0
+    patrimonio_proyectado_venta: float = 0.0
     cuentas: List[CuentaFinancieraResponse]

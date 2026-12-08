@@ -13,8 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copiar el código de la aplicación
+# Copiar el código de la aplicación y migraciones
 COPY app/ ./app/
+COPY migrations/ ./migrations/
 
 # Crear directorio para subida de multimedia
 RUN mkdir -p /uploads/laptops

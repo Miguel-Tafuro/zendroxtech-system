@@ -1,5 +1,5 @@
 import React from "react";
-import { X, PlusCircle } from "lucide-react";
+import { X, PlusCircle, Wallet, Trash2, Eye, EyeOff, Plus, AlertTriangle } from "lucide-react";
 
 export default function ModalLaptopForm({
   isOpen,
@@ -14,9 +14,63 @@ export default function ModalLaptopForm({
   setFiltroMarcaModal,
   categoriasTienda,
   onOpenNuevoModelo,
-  onOpenNuevaPantalla
+  onOpenNuevaPantalla,
+  cuentas = []
 }) {
   if (!isOpen) return null;
+
+  const pagosCompra = Array.isArray(formLaptop.pagos_compra) ? formLaptop.pagos_compra : [];
+  const precioCompraNum = parseFloat(formLaptop.precio_compra) || 0;
+  const totalPagosAsignado = pagosCompra.reduce((acc, p) => acc + (parseFloat(p.monto) || 0), 0);
+  const diffPago = +(precioCompraNum - totalPagosAsignado).toFixed(2);
+  const costoOriginalEdit = equipoAEditar ? Number(equipoAEditar.precio_compra || 0) : 0;
+  const costoCambioEnEdit =
+    Boolean(equipoAEditar) &&
+    equipoAEditar.origen_registro === "compra_tesoreria" &&
+    Math.abs(precioCompraNum - costoOriginalEdit) > 0.009;
+
+  const handleAgregarPago = () => {
+    const restante = Math.max(0, +(precioCompraNum - totalPagosAsignado).toFixed(2));
+    setFormLaptop({
+      ...formLaptop,
+      pagos_compra: [
+        ...pagosCompra,
+        {
+          id_cuenta: cuentas[0]?.id_cuenta ? String(cuentas[0].id_cuenta) : "",
+          monto: restante > 0 ? String(restante) : "",
+          referencia_pago: ""
+        }
+      ]
+    });
+  };
+
+  const handleEliminarPago = (idx) => {
+    setFormLaptop({
+      ...formLaptop,
+      pagos_compra: pagosCompra.filter((_, i) => i !== idx)
+    });
+  };
+
+  const handleCambioPago = (idx, campo, valor) => {
+    setFormLaptop({
+      ...formLaptop,
+      pagos_compra: pagosCompra.map((item, i) => (i === idx ? { ...item, [campo]: valor } : item))
+    });
+  };
+
+  const handleUsarCuentaUnica = () => {
+    const primeraCuenta = pagosCompra[0]?.id_cuenta || (cuentas[0]?.id_cuenta ? String(cuentas[0].id_cuenta) : "");
+    setFormLaptop({
+      ...formLaptop,
+      pagos_compra: [
+        {
+          id_cuenta: primeraCuenta,
+          monto: precioCompraNum > 0 ? String(precioCompraNum) : "",
+          referencia_pago: pagosCompra[0]?.referencia_pago || ""
+        }
+      ]
+    });
+  };
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
@@ -228,7 +282,22 @@ export default function ModalLaptopForm({
                 step="0.01"
                 placeholder="500.00"
                 value={formLaptop.precio_compra}
-                onChange={(e) => setFormLaptop({ ...formLaptop, precio_compra: e.target.value })}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (
+                    !equipoAEditar &&
+                    formLaptop.origen_registro === "compra_tesoreria" &&
+                    pagosCompra.length === 1
+                  ) {
+                    setFormLaptop({
+                      ...formLaptop,
+                      precio_compra: val,
+                      pagos_compra: [{ ...pagosCompra[0], monto: val }]
+                    });
+                  } else {
+                    setFormLaptop({ ...formLaptop, precio_compra: val });
+                  }
+                }}
                 className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono"
                 required
               />
@@ -257,6 +326,205 @@ export default function ModalLaptopForm({
               />
             </div>
           </div>
+
+          {/* Origen de Inventario y Pago desde Tesorería */}
+          {!equipoAEditar ? (
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
+              <div>
+                <label className="block text-slate-300 font-semibold mb-1">
+                  Origen Contable del Equipo *
+                </label>
+                <select
+                  value={formLaptop.origen_registro || "compra_tesoreria"}
+                  onChange={(e) => setFormLaptop({ ...formLaptop, origen_registro: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white min-h-[40px]"
+                >
+                  <option value="compra_tesoreria">Compra con Tesorería (Descuenta de billeteras)</option>
+                  <option value="inventario_inicial">Inventario Inicial / Stock Previo (Sin movimiento)</option>
+                  <option value="parte_de_pago">Recibida en Parte de Pago / Trade-In</option>
+                </select>
+              </div>
+
+              {(formLaptop.origen_registro || "compra_tesoreria") === "compra_tesoreria" && (
+                <div className="space-y-2.5 pt-2 border-t border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+                      <Wallet className="w-3.5 h-3.5" /> Pago desde Billeteras
+                    </span>
+                    <div className="flex gap-1.5">
+                      {precioCompraNum > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleUsarCuentaUnica}
+                          className="text-[11px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                        >
+                          100% en 1 cuenta
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleAgregarPago}
+                        className="text-[11px] px-2 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" /> Dividir pago
+                      </button>
+                    </div>
+                  </div>
+
+                  {pagosCompra.map((pago, idx) => {
+                    const cuentaObj = cuentas.find((c) => String(c.id_cuenta) === String(pago.id_cuenta));
+                    const montoRow = parseFloat(pago.monto) || 0;
+                    const saldoInsuficiente = cuentaObj && montoRow > Number(cuentaObj.saldo_actual);
+
+                    return (
+                      <div key={idx} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <div className="sm:col-span-6">
+                            <select
+                              required
+                              value={pago.id_cuenta}
+                              onChange={(e) => handleCambioPago(idx, "id_cuenta", e.target.value)}
+                              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white min-h-[38px]"
+                            >
+                              <option value="">-- Elige billetera --</option>
+                              {cuentas.map((c) => (
+                                <option key={c.id_cuenta} value={c.id_cuenta}>
+                                  {c.nombre} (${c.saldo_actual.toFixed(2)})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="sm:col-span-5">
+                            <input
+                              required
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              placeholder="Monto $"
+                              value={pago.monto}
+                              onChange={(e) => handleCambioPago(idx, "monto", e.target.value)}
+                              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono min-h-[38px]"
+                            />
+                          </div>
+                          <div className="sm:col-span-1 flex justify-end">
+                            {pagosCompra.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleEliminarPago(idx)}
+                                className="p-1.5 text-rose-400 hover:bg-rose-500/15 rounded-lg"
+                                title="Quitar billetera"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Referencia pago / nota (opcional)"
+                          value={pago.referencia_pago || ""}
+                          onChange={(e) => handleCambioPago(idx, "referencia_pago", e.target.value)}
+                          className="w-full bg-slate-800/70 border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300"
+                        />
+                        {saldoInsuficiente && (
+                          <p className="text-[11px] text-rose-400 font-medium">
+                            Saldo insuficiente en {cuentaObj.nombre} (Disponible: ${cuentaObj.saldo_actual.toFixed(2)}).
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <div
+                    className={`flex justify-between items-center text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                      Math.abs(diffPago) <= 0.01 && precioCompraNum > 0
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                        : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                    }`}
+                  >
+                    <span>Asignado: <strong>${totalPagosAsignado.toFixed(2)}</strong> / Costo: <strong>${precioCompraNum.toFixed(2)}</strong></span>
+                    <span>
+                      {Math.abs(diffPago) <= 0.01 && precioCompraNum > 0
+                        ? "Cuadrado"
+                        : diffPago > 0
+                        ? `Falta $${diffPago.toFixed(2)}`
+                        : `Excede $${Math.abs(diffPago).toFixed(2)}`}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-400">Origen del registro:</span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-indigo-300 font-semibold">
+                  {equipoAEditar.origen_registro === "compra_tesoreria"
+                    ? "Compra con Tesorería"
+                    : equipoAEditar.origen_registro === "parte_de_pago"
+                    ? "Parte de Pago / Trade-In"
+                    : "Inventario Inicial"}
+                </span>
+              </div>
+
+              {costoCambioEnEdit && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 space-y-2">
+                  <div className="flex items-start gap-2 text-[11px] text-amber-200">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      El costo cambió de <strong>${costoOriginalEdit.toFixed(2)}</strong> a{" "}
+                      <strong>${precioCompraNum.toFixed(2)}</strong>. Elige la billetera para reajustar la diferencia en Tesorería:
+                    </span>
+                  </div>
+                  <select
+                    required={!(equipoAEditar.pagos_compra && equipoAEditar.pagos_compra.length === 1)}
+                    value={formLaptop.id_cuenta_ajuste || ""}
+                    onChange={(e) => setFormLaptop({ ...formLaptop, id_cuenta_ajuste: e.target.value })}
+                    className="w-full bg-slate-800 border border-amber-500/40 rounded-lg px-2.5 py-2 text-xs text-white min-h-[38px]"
+                  >
+                    <option value="">-- Elige billetera de reajuste --</option>
+                    {cuentas.map((c) => (
+                      <option key={c.id_cuenta} value={c.id_cuenta}>
+                        {c.nombre} (${c.saldo_actual.toFixed(2)})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Referencia del ajuste (opcional)"
+                    value={formLaptop.referencia_ajuste || ""}
+                    onChange={(e) => setFormLaptop({ ...formLaptop, referencia_ajuste: e.target.value })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Switch de Visibilidad en Tienda Online */}
+          <label className="flex items-center justify-between gap-3 bg-slate-800/60 border border-slate-700/80 rounded-xl px-3.5 py-2.5 cursor-pointer min-h-[44px]">
+            <div className="flex items-center gap-2.5">
+              {formLaptop.publicado_tienda !== false ? (
+                <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <EyeOff className="w-4 h-4 text-amber-400 shrink-0" />
+              )}
+              <div>
+                <span className="text-xs font-semibold text-white block">
+                  Visible en Tienda Pública
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Desactívalo si el equipo está en tránsito o en revisión técnica.
+                </span>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={formLaptop.publicado_tienda !== false}
+              onChange={(e) => setFormLaptop({ ...formLaptop, publicado_tienda: e.target.checked })}
+              className="w-4 h-4 rounded accent-emerald-500"
+            />
+          </label>
 
           {/* Categorías en Tienda (Pills Interactivas) */}
           <div>

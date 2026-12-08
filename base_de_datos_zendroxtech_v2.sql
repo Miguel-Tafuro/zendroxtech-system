@@ -101,9 +101,12 @@ CREATE TABLE IF NOT EXISTS equipo (
     precio_venta NUMERIC(12,2) NOT NULL,  -- Precio de lista al público
     precio_oferta NUMERIC(12,2) NULL,     -- Precio tachado o descuento promocional
     
-    -- Estado de ciclo de vida
+    -- Estado de ciclo de vida y visibilidad
     estado VARCHAR(20) NOT NULL DEFAULT 'disponible' 
-        CHECK (estado IN ('disponible', 'reservado', 'vendido', 'servicio_tecnico', 'devolucion')),
+        CHECK (estado IN ('disponible', 'reservado', 'financiado', 'vendido', 'servicio_tecnico', 'devolucion')),
+    publicado_tienda BOOLEAN NOT NULL DEFAULT TRUE,
+    origen_registro VARCHAR(25) NOT NULL DEFAULT 'inventario_inicial'
+        CHECK (origen_registro IN ('compra_tesoreria', 'inventario_inicial', 'parte_de_pago')),
     
     -- Categorías e Ideal Software personalizados
     categorias VARCHAR(250) NULL,
@@ -116,6 +119,19 @@ CREATE TABLE IF NOT EXISTS equipo (
 
 CREATE INDEX idx_equipo_estado ON equipo(estado);
 CREATE INDEX idx_equipo_codigo ON equipo(codigo_interno);
+
+-- Opciones configurables de RAM y Almacenamiento por equipo
+CREATE TABLE IF NOT EXISTS equipo_opcion_hardware (
+    id_opcion SERIAL PRIMARY KEY,
+    id_equipo INT NOT NULL REFERENCES equipo(id_equipo) ON DELETE CASCADE,
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('ram', 'almacenamiento')),
+    capacidad_gb INT NOT NULL,
+    etiqueta VARCHAR(100) NOT NULL,
+    diferencia_precio NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+    es_base BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX idx_opcion_hardware_equipo ON equipo_opcion_hardware(id_equipo);
 
 -- ------------------------------------------------------------------------------
 -- 3. ARCHIVOS MULTIMEDIA (FOTOS Y VIDEOS)
@@ -157,6 +173,11 @@ CREATE TABLE IF NOT EXISTS transaccion_libro_diario (
     tipo_movimiento VARCHAR(30) NOT NULL CHECK (tipo_movimiento IN (
         'venta_equipo',          -- Ingreso por venta (separa retorno de capital y ganancia líquida)
         'compra_equipo',         -- Salida para compra de inventario (consume capital)
+        'reembolso_compra',      -- Devolución por compra cancelada (reintegra capital)
+        'ajuste_compra',         -- Ajuste al editar costo de compra de equipo
+        'comision_cambio',       -- Comisión o spread cambiario entre billeteras
+        'cuota_financiamiento',  -- Pago de inicial o cuota de contrato de financiamiento
+        'trade_in_equipo',       -- Ingreso de equipo recibido como parte de pago
         'reinversion_ganancia',  -- Traspaso interno de Ganancia hacia Capital de trabajo
         'retiro_ganancia',       -- Retiro personal del dueño de ganancias generadas
         'retiro_capital',        -- Retiro de capital de trabajo
@@ -166,10 +187,13 @@ CREATE TABLE IF NOT EXISTS transaccion_libro_diario (
     )),
     id_cuenta_origen INT NULL REFERENCES cuenta_financiera(id_cuenta) ON DELETE RESTRICT,
     id_cuenta_destino INT NULL REFERENCES cuenta_financiera(id_cuenta) ON DELETE RESTRICT,
+    id_equipo INT NULL REFERENCES equipo(id_equipo) ON DELETE SET NULL,
+    id_venta INT NULL,
     
     monto_total NUMERIC(12,2) NOT NULL,
     impacto_capital NUMERIC(12,2) NOT NULL DEFAULT 0.00,   -- (+) Aumenta o (-) Disminuye Capital de Trabajo
     impacto_ganancia NUMERIC(12,2) NOT NULL DEFAULT 0.00,  -- (+) Aumenta o (-) Disminuye Ganancia Acumulada
+    comision_monto NUMERIC(12,2) NOT NULL DEFAULT 0.00,
     
     concepto VARCHAR(255) NOT NULL,
     referencia_pago VARCHAR(100) NULL,
@@ -177,6 +201,8 @@ CREATE TABLE IF NOT EXISTS transaccion_libro_diario (
 );
 
 CREATE INDEX idx_transaccion_fecha ON transaccion_libro_diario(fecha);
+CREATE INDEX idx_transaccion_equipo ON transaccion_libro_diario(id_equipo);
+CREATE INDEX idx_transaccion_venta ON transaccion_libro_diario(id_venta);
 
 -- ------------------------------------------------------------------------------
 -- 5. CLIENTES, VENTAS Y CONEXIÓN CON n8n (NOTAS DE ENTREGA)
@@ -197,16 +223,20 @@ CREATE TABLE IF NOT EXISTS venta (
     numero_orden VARCHAR(50) NOT NULL UNIQUE, -- Ej: 'ZT-ORD-1001'
     id_cliente INT NOT NULL REFERENCES cliente(id_cliente) ON DELETE RESTRICT,
     id_equipo INT NOT NULL UNIQUE REFERENCES equipo(id_equipo) ON DELETE RESTRICT, -- 1 venta = 1 laptop unitaria
+    tipo_venta VARCHAR(20) NOT NULL DEFAULT 'contado' CHECK (tipo_venta IN ('contado', 'financiamiento')),
     
     -- Desglose financiero
     precio_venta NUMERIC(12,2) NOT NULL,
     costo_equipo NUMERIC(12,2) NOT NULL,
     ganancia_neta NUMERIC(12,2) NOT NULL, -- precio_venta - costo_equipo
     
-    -- Cuenta donde entró el dinero
-    id_cuenta_destino INT NOT NULL REFERENCES cuenta_financiera(id_cuenta) ON DELETE RESTRICT,
-    metodo_pago_nombre VARCHAR(50) NOT NULL, -- 'Zelle', 'Zinli', 'Wallytech', 'Binance', 'Efectivo'
+    -- Cuenta donde entró el dinero (nullable si es pago mixto o 100% trade-in)
+    id_cuenta_destino INT NULL REFERENCES cuenta_financiera(id_cuenta) ON DELETE RESTRICT,
+    metodo_pago_nombre VARCHAR(50) NOT NULL, -- 'Zelle', 'Zinli', 'Wallytech', 'Binance', 'Efectivo', 'Mixto', 'Trade-In'
     referencia_comprobante VARCHAR(100) NULL,
+    ajuste_hardware_nota VARCHAR(255) NULL,
+    monto_trade_in NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+    id_equipo_trade_in INT NULL REFERENCES equipo(id_equipo) ON DELETE SET NULL,
     
     -- Integración n8n
     n8n_procesado BOOLEAN NOT NULL DEFAULT FALSE,
@@ -216,6 +246,46 @@ CREATE TABLE IF NOT EXISTS venta (
     id_transaccion_contable INT NULL REFERENCES transaccion_libro_diario(id_transaccion) ON DELETE SET NULL,
     fecha_venta TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE transaccion_libro_diario
+    ADD CONSTRAINT fk_transaccion_venta FOREIGN KEY (id_venta) REFERENCES venta(id_venta) ON DELETE SET NULL;
+
+-- Contratos y Cuotas de Financiamiento
+CREATE TABLE IF NOT EXISTS contrato_financiamiento (
+    id_contrato SERIAL PRIMARY KEY,
+    id_venta INT NOT NULL UNIQUE REFERENCES venta(id_venta) ON DELETE RESTRICT,
+    numero_contrato VARCHAR(50) NOT NULL UNIQUE,
+    monto_total NUMERIC(12,2) NOT NULL,
+    monto_inicial NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+    saldo_pendiente NUMERIC(12,2) NOT NULL,
+    capital_recuperado NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+    estado_contrato VARCHAR(20) NOT NULL DEFAULT 'activo'
+        CHECK (estado_contrato IN ('activo', 'pagado', 'incumplido', 'cancelado')),
+    n8n_procesado BOOLEAN NOT NULL DEFAULT FALSE,
+    n8n_fecha_envio TIMESTAMP WITH TIME ZONE NULL,
+    n8n_pdf_url TEXT NULL,
+    notas TEXT NULL,
+    fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cuota_financiamiento (
+    id_cuota SERIAL PRIMARY KEY,
+    id_contrato INT NOT NULL REFERENCES contrato_financiamiento(id_contrato) ON DELETE CASCADE,
+    numero_cuota INT NOT NULL,
+    monto_esperado NUMERIC(12,2) NOT NULL,
+    fecha_vencimiento DATE NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'pendiente'
+        CHECK (estado IN ('pendiente', 'pagada', 'vencida')),
+    monto_pagado NUMERIC(12,2) NULL,
+    fecha_pago TIMESTAMP WITH TIME ZONE NULL,
+    id_cuenta_destino INT NULL REFERENCES cuenta_financiera(id_cuenta) ON DELETE RESTRICT,
+    metodo_pago_nombre VARCHAR(50) NULL,
+    referencia_comprobante VARCHAR(100) NULL,
+    id_transaccion_contable INT NULL REFERENCES transaccion_libro_diario(id_transaccion) ON DELETE SET NULL
+);
+
+CREATE INDEX idx_cuota_contrato ON cuota_financiamiento(id_contrato);
+CREATE INDEX idx_cuota_estado_venc ON cuota_financiamiento(estado, fecha_vencimiento);
 
 -- ------------------------------------------------------------------------------
 -- 6. DATOS SEMILLA INICIALES (BILLETERAS SOLICITADAS)
@@ -275,4 +345,4 @@ JOIN pulgada p ON pan.id_pulgada = p.id_pulgada
 JOIN resolucion res ON pan.id_resolucion = res.id_resolucion
 JOIN hzs hz ON pan.id_hzs = hz.id_hzs
 JOIN tipo_pantalla tp ON pan.id_tipo_pantalla = tp.id_tipo_pantalla
-WHERE e.estado = 'disponible';
+WHERE e.estado = 'disponible' AND e.publicado_tienda = TRUE;

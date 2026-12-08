@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, Numeric, Boolean, Text, ForeignKey, DateTime
+    Column, Integer, String, Numeric, Boolean, Text, ForeignKey, DateTime, Date
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -123,6 +123,8 @@ class Equipo(Base):
     precio_oferta = Column(Numeric(12, 2), nullable=True)
     
     estado = Column(String(20), default="disponible", nullable=False, index=True)
+    publicado_tienda = Column(Boolean, default=True, nullable=False)
+    origen_registro = Column(String(25), default="inventario_inicial", nullable=False) # 'compra_tesoreria', 'inventario_inicial', 'parte_de_pago'
     categorias = Column(String(250), nullable=True) # Etiquetas separadas por comas (e.g. "ofimatica,gaming,estudiantes")
     ideal_software = Column(String(300), nullable=True) # Software recomendado (e.g. "AutoCAD, Premiere, Valorant")
     fecha_ingreso = Column(DateTime(timezone=True), default=func.now())
@@ -131,7 +133,21 @@ class Equipo(Base):
     modelo = relationship("Modelo", back_populates="equipos")
     pantalla = relationship("Pantalla", back_populates="equipos")
     multimedia = relationship("Multimedia", back_populates="equipo")
-    venta = relationship("Venta", back_populates="equipo", uselist=False)
+    opciones_hardware = relationship("EquipoOpcionHardware", back_populates="equipo", cascade="all, delete-orphan")
+    venta = relationship("Venta", back_populates="equipo", foreign_keys="Venta.id_equipo", uselist=False)
+
+
+class EquipoOpcionHardware(Base):
+    __tablename__ = "equipo_opcion_hardware"
+    id_opcion = Column(Integer, primary_key=True, index=True)
+    id_equipo = Column(Integer, ForeignKey("equipo.id_equipo", ondelete="CASCADE"), nullable=False, index=True)
+    tipo = Column(String(20), nullable=False) # 'ram', 'almacenamiento'
+    capacidad_gb = Column(Integer, nullable=False)
+    etiqueta = Column(String(100), nullable=False)
+    diferencia_precio = Column(Numeric(12, 2), default=0.00, nullable=False)
+    es_base = Column(Boolean, default=False, nullable=False)
+
+    equipo = relationship("Equipo", back_populates="opciones_hardware")
 
 class Multimedia(Base):
     __tablename__ = "multimedia"
@@ -163,15 +179,20 @@ class TransaccionLibroDiario(Base):
     tipo_movimiento = Column(String(30), nullable=False)
     id_cuenta_origen = Column(Integer, ForeignKey("cuenta_financiera.id_cuenta"), nullable=True)
     id_cuenta_destino = Column(Integer, ForeignKey("cuenta_financiera.id_cuenta"), nullable=True)
+    id_equipo = Column(Integer, ForeignKey("equipo.id_equipo", ondelete="SET NULL"), nullable=True, index=True)
+    id_venta = Column(Integer, ForeignKey("venta.id_venta", ondelete="SET NULL"), nullable=True, index=True)
     monto_total = Column(Numeric(12, 2), nullable=False)
     impacto_capital = Column(Numeric(12, 2), default=0.00, nullable=False)
     impacto_ganancia = Column(Numeric(12, 2), default=0.00, nullable=False)
+    comision_monto = Column(Numeric(12, 2), default=0.00, nullable=False)
     concepto = Column(String(255), nullable=False)
     referencia_pago = Column(String(100), nullable=True)
     notas = Column(Text, nullable=True)
 
     cuenta_origen = relationship("CuentaFinanciera", foreign_keys=[id_cuenta_origen])
     cuenta_destino = relationship("CuentaFinanciera", foreign_keys=[id_cuenta_destino])
+    equipo = relationship("Equipo", foreign_keys=[id_equipo])
+    venta = relationship("Venta", foreign_keys=[id_venta])
 
 class Cliente(Base):
     __tablename__ = "cliente"
@@ -191,12 +212,16 @@ class Venta(Base):
     numero_orden = Column(String(50), unique=True, nullable=False, index=True)
     id_cliente = Column(Integer, ForeignKey("cliente.id_cliente"), nullable=False)
     id_equipo = Column(Integer, ForeignKey("equipo.id_equipo"), unique=True, nullable=False)
+    tipo_venta = Column(String(20), default="contado", nullable=False) # 'contado' | 'financiamiento'
     precio_venta = Column(Numeric(12, 2), nullable=False)
     costo_equipo = Column(Numeric(12, 2), nullable=False)
     ganancia_neta = Column(Numeric(12, 2), nullable=False)
-    id_cuenta_destino = Column(Integer, ForeignKey("cuenta_financiera.id_cuenta"), nullable=False)
+    id_cuenta_destino = Column(Integer, ForeignKey("cuenta_financiera.id_cuenta"), nullable=True)
     metodo_pago_nombre = Column(String(50), nullable=False)
     referencia_comprobante = Column(String(100), nullable=True)
+    ajuste_hardware_nota = Column(String(255), nullable=True)
+    monto_trade_in = Column(Numeric(12, 2), default=0.00, nullable=False)
+    id_equipo_trade_in = Column(Integer, ForeignKey("equipo.id_equipo", ondelete="SET NULL"), nullable=True)
     n8n_procesado = Column(Boolean, default=False, nullable=False)
     n8n_fecha_envio = Column(DateTime(timezone=True), nullable=True)
     n8n_pdf_url = Column(Text, nullable=True)
@@ -204,6 +229,48 @@ class Venta(Base):
     fecha_venta = Column(DateTime(timezone=True), default=func.now())
 
     cliente = relationship("Cliente", back_populates="ventas")
-    equipo = relationship("Equipo", back_populates="venta")
+    equipo = relationship("Equipo", back_populates="venta", foreign_keys=[id_equipo])
+    equipo_trade_in = relationship("Equipo", foreign_keys=[id_equipo_trade_in])
+    cuenta_destino = relationship("CuentaFinanciera")
+    transaccion = relationship("TransaccionLibroDiario", foreign_keys=[id_transaccion_contable])
+    contrato = relationship("ContratoFinanciamiento", back_populates="venta", uselist=False)
+
+
+class ContratoFinanciamiento(Base):
+    __tablename__ = "contrato_financiamiento"
+    id_contrato = Column(Integer, primary_key=True, index=True)
+    id_venta = Column(Integer, ForeignKey("venta.id_venta", ondelete="RESTRICT"), unique=True, nullable=False)
+    numero_contrato = Column(String(50), unique=True, nullable=False, index=True)
+    monto_total = Column(Numeric(12, 2), nullable=False)
+    monto_inicial = Column(Numeric(12, 2), default=0.00, nullable=False)
+    saldo_pendiente = Column(Numeric(12, 2), nullable=False)
+    capital_recuperado = Column(Numeric(12, 2), default=0.00, nullable=False)
+    estado_contrato = Column(String(20), default="activo", nullable=False)
+    n8n_procesado = Column(Boolean, default=False, nullable=False)
+    n8n_fecha_envio = Column(DateTime(timezone=True), nullable=True)
+    n8n_pdf_url = Column(Text, nullable=True)
+    notas = Column(Text, nullable=True)
+    fecha_creacion = Column(DateTime(timezone=True), default=func.now())
+
+    venta = relationship("Venta", back_populates="contrato")
+    cuotas = relationship("CuotaFinanciamiento", back_populates="contrato", cascade="all, delete-orphan", order_by="CuotaFinanciamiento.numero_cuota")
+
+
+class CuotaFinanciamiento(Base):
+    __tablename__ = "cuota_financiamiento"
+    id_cuota = Column(Integer, primary_key=True, index=True)
+    id_contrato = Column(Integer, ForeignKey("contrato_financiamiento.id_contrato", ondelete="CASCADE"), nullable=False, index=True)
+    numero_cuota = Column(Integer, nullable=False)
+    monto_esperado = Column(Numeric(12, 2), nullable=False)
+    fecha_vencimiento = Column(Date, nullable=False, index=True)
+    estado = Column(String(20), default="pendiente", nullable=False, index=True)
+    monto_pagado = Column(Numeric(12, 2), nullable=True)
+    fecha_pago = Column(DateTime(timezone=True), nullable=True)
+    id_cuenta_destino = Column(Integer, ForeignKey("cuenta_financiera.id_cuenta", ondelete="RESTRICT"), nullable=True)
+    metodo_pago_nombre = Column(String(50), nullable=True)
+    referencia_comprobante = Column(String(100), nullable=True)
+    id_transaccion_contable = Column(Integer, ForeignKey("transaccion_libro_diario.id_transaccion", ondelete="SET NULL"), nullable=True)
+
+    contrato = relationship("ContratoFinanciamiento", back_populates="cuotas")
     cuenta_destino = relationship("CuentaFinanciera")
     transaccion = relationship("TransaccionLibroDiario")

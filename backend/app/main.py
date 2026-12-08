@@ -4,18 +4,19 @@ import shutil
 from datetime import datetime
 from typing import Optional, List
 
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Query, status
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Query, Body, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, desc
 import httpx
 
-from .database import engine, Base, get_db
+from .database import engine, Base, get_db, apply_migrations
 from . import models, schemas
 
-# Crear tablas si no existen al iniciar (respaldo de seguridad)
+# Crear tablas si no existen y aplicar migraciones SQL idempotentes
 Base.metadata.create_all(bind=engine)
+apply_migrations()
 
 app = FastAPI(
     title="ZendroxTech VE - API de Inventario, E-commerce y Contabilidad",
@@ -111,7 +112,10 @@ def get_catalogo_publico_laptops(db: Session = Depends(get_db)):
             joinedload(models.Equipo.multimedia),
             joinedload(models.Equipo.modelo).joinedload(models.Modelo.multimedia)
         )
-        .filter(models.Equipo.estado == "disponible")
+        .filter(
+            models.Equipo.estado == "disponible",
+            models.Equipo.publicado_tienda.is_(True)
+        )
         .order_by(models.Equipo.precio_venta.asc())
         .all()
     )
@@ -406,6 +410,27 @@ def get_admin_laptops(
         )
     equipos = query.order_by(models.Equipo.id_equipo.desc()).all()
 
+    # Cargar historial de pagos de compra por equipo para sugerir reembolso exacto al eliminar
+    equipo_ids = [eq.id_equipo for eq in equipos]
+    pagos_por_equipo = {}
+    if equipo_ids:
+        txs_compra = (
+            db.query(models.TransaccionLibroDiario)
+            .options(joinedload(models.TransaccionLibroDiario.cuenta_origen))
+            .filter(
+                models.TransaccionLibroDiario.id_equipo.in_(equipo_ids),
+                models.TransaccionLibroDiario.tipo_movimiento == "compra_equipo"
+            )
+            .all()
+        )
+        for tx in txs_compra:
+            if tx.id_equipo and tx.id_cuenta_origen:
+                pagos_por_equipo.setdefault(tx.id_equipo, []).append({
+                    "id_cuenta": tx.id_cuenta_origen,
+                    "nombre_cuenta": tx.cuenta_origen.nombre if tx.cuenta_origen else f"Cuenta #{tx.id_cuenta_origen}",
+                    "monto": float(tx.monto_total)
+                })
+
     resultado = []
     for eq in equipos:
         m = eq.modelo
@@ -439,6 +464,9 @@ def get_admin_laptops(
             "precio_venta": float(eq.precio_venta),
             "precio_oferta": float(eq.precio_oferta) if eq.precio_oferta else None,
             "estado": eq.estado,
+            "publicado_tienda": eq.publicado_tienda,
+            "origen_registro": eq.origen_registro,
+            "pagos_compra": pagos_por_equipo.get(eq.id_equipo, []),
             "categorias": ",".join(normalizar_categorias(eq.categorias)) if eq.categorias else eq.categorias,
             "ideal_software": eq.ideal_software,
             "fecha_ingreso": eq.fecha_ingreso,
@@ -448,40 +476,130 @@ def get_admin_laptops(
 
 @app.post("/api/admin/laptops", status_code=status.HTTP_201_CREATED)
 def crear_equipo(datos: schemas.EquipoCreate, db: Session = Depends(get_db)):
-    """Registra una nueva laptop en inventario con su código único SKU."""
+    """Registra una nueva laptop en inventario y, si proviene de compra en Tesorería, descuenta de billeteras."""
     # Verificar si el código interno ya existe
     existe = db.query(models.Equipo).filter_by(codigo_interno=datos.codigo_interno).first()
     if existe:
         raise HTTPException(status_code=400, detail=f"El código interno '{datos.codigo_interno}' ya está registrado.")
 
-    nuevo_equipo = models.Equipo(
-        codigo_interno=datos.codigo_interno,
-        serial_fabricante=datos.serial_fabricante,
-        id_modelo=datos.id_modelo,
-        id_pantalla=datos.id_pantalla,
-        ram_gb=datos.ram_gb,
-        ram_detalles=datos.ram_detalles,
-        almacenamiento_gb=datos.almacenamiento_gb,
-        almacenamiento_detalles=datos.almacenamiento_detalles,
-        condicion=datos.condicion,
-        grado_estetico=datos.grado_estetico,
-        salud_bateria_porcentaje=datos.salud_bateria_porcentaje,
-        ciclos_bateria=datos.ciclos_bateria,
-        detalles_observaciones=datos.detalles_observaciones,
-        caja=datos.caja,
-        cargador=datos.cargador,
-        garantia_meses=datos.garantia_meses,
-        precio_compra=datos.precio_compra,
-        precio_venta=datos.precio_venta,
-        precio_oferta=datos.precio_oferta,
-        categorias=",".join(normalizar_categorias(datos.categorias)) if datos.categorias is not None else None,
-        ideal_software=datos.ideal_software,
-        estado="disponible"
-    )
-    db.add(nuevo_equipo)
-    db.commit()
-    db.refresh(nuevo_equipo)
+    origen = (datos.origen_registro or "inventario_inicial").strip()
+    if origen not in ("compra_tesoreria", "inventario_inicial", "parte_de_pago"):
+        raise HTTPException(status_code=400, detail=f"Origen de registro no válido: {origen}")
+
+    if datos.precio_compra < 0 or datos.precio_venta <= 0:
+        raise HTTPException(status_code=400, detail="Los precios de compra y venta deben ser válidos.")
+
+    cuentas_bloqueadas = {}
+    if origen == "compra_tesoreria":
+        costo = round(float(datos.precio_compra), 2)
+        if costo <= 0:
+            raise HTTPException(status_code=400, detail="El precio de compra debe ser mayor a cero para descontar de Tesorería.")
+        if not datos.pagos_compra:
+            raise HTTPException(status_code=400, detail="Debes indicar al menos una billetera para pagar la compra de inventario.")
+
+        total_pagos = 0.0
+        monto_por_cuenta = {}
+        for p in datos.pagos_compra:
+            monto_p = round(float(p.monto), 2)
+            if monto_p <= 0:
+                raise HTTPException(status_code=400, detail="Cada monto de pago debe ser mayor a cero.")
+            total_pagos += monto_p
+            monto_por_cuenta[p.id_cuenta] = round(monto_por_cuenta.get(p.id_cuenta, 0.0) + monto_p, 2)
+
+        if abs(round(total_pagos, 2) - costo) > 0.01:
+            raise HTTPException(
+                status_code=400,
+                detail=f"La suma de los pagos (${total_pagos:.2f}) debe coincidir con el precio de compra (${costo:.2f})."
+            )
+
+        for id_c, req_monto in monto_por_cuenta.items():
+            cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=id_c).with_for_update().first()
+            if not cuenta or not cuenta.activa:
+                raise HTTPException(status_code=404, detail=f"La billetera #{id_c} no existe o está inactiva.")
+            if float(cuenta.saldo_actual) < req_monto:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Saldo insuficiente en {cuenta.nombre} (Disponible: ${float(cuenta.saldo_actual):.2f}, Requerido: ${req_monto:.2f})."
+                )
+            cuentas_bloqueadas[id_c] = cuenta
+
+    try:
+        nuevo_equipo = models.Equipo(
+            codigo_interno=datos.codigo_interno,
+            serial_fabricante=datos.serial_fabricante,
+            id_modelo=datos.id_modelo,
+            id_pantalla=datos.id_pantalla,
+            ram_gb=datos.ram_gb,
+            ram_detalles=datos.ram_detalles,
+            almacenamiento_gb=datos.almacenamiento_gb,
+            almacenamiento_detalles=datos.almacenamiento_detalles,
+            condicion=datos.condicion,
+            grado_estetico=datos.grado_estetico,
+            salud_bateria_porcentaje=datos.salud_bateria_porcentaje,
+            ciclos_bateria=datos.ciclos_bateria,
+            detalles_observaciones=datos.detalles_observaciones,
+            caja=datos.caja,
+            cargador=datos.cargador,
+            garantia_meses=datos.garantia_meses,
+            precio_compra=datos.precio_compra,
+            precio_venta=datos.precio_venta,
+            precio_oferta=datos.precio_oferta,
+            categorias=",".join(normalizar_categorias(datos.categorias)) if datos.categorias is not None else None,
+            ideal_software=datos.ideal_software,
+            estado="disponible",
+            publicado_tienda=datos.publicado_tienda,
+            origen_registro=origen
+        )
+        db.add(nuevo_equipo)
+        db.flush()
+
+        if origen == "compra_tesoreria":
+            for p in datos.pagos_compra:
+                monto_p = round(float(p.monto), 2)
+                cuenta = cuentas_bloqueadas[p.id_cuenta]
+                cuenta.saldo_actual = round(float(cuenta.saldo_actual) - monto_p, 2)
+                asiento_compra = models.TransaccionLibroDiario(
+                    tipo_movimiento="compra_equipo",
+                    id_cuenta_origen=cuenta.id_cuenta,
+                    id_equipo=nuevo_equipo.id_equipo,
+                    monto_total=monto_p,
+                    impacto_capital=-monto_p,
+                    impacto_ganancia=0.0,
+                    concepto=f"Compra inventario {nuevo_equipo.codigo_interno} ({cuenta.nombre})",
+                    referencia_pago=p.referencia_pago
+                )
+                db.add(asiento_compra)
+
+        db.commit()
+        db.refresh(nuevo_equipo)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error registrando laptop en base de datos: {str(e)}")
+
     return {"message": "Laptop registrada exitosamente en inventario", "id_equipo": nuevo_equipo.id_equipo, "codigo_interno": nuevo_equipo.codigo_interno}
+
+
+@app.patch("/api/admin/laptops/{id_equipo}/visibilidad")
+def cambiar_visibilidad_tienda(
+    id_equipo: int,
+    datos: schemas.EquipoVisibilidadUpdate,
+    db: Session = Depends(get_db)
+):
+    """Permite publicar u ocultar una laptop en la tienda pública (ej. comprada en camino vs recibida)."""
+    equipo = db.query(models.Equipo).filter_by(id_equipo=id_equipo).first()
+    if not equipo:
+        raise HTTPException(status_code=404, detail="Equipo no encontrado.")
+    equipo.publicado_tienda = datos.publicado_tienda
+    db.commit()
+    return {
+        "message": "Visibilidad en tienda actualizada.",
+        "id_equipo": equipo.id_equipo,
+        "publicado_tienda": equipo.publicado_tienda
+    }
+
 
 @app.put("/api/admin/laptops/{id_equipo}")
 def actualizar_equipo(
@@ -489,8 +607,8 @@ def actualizar_equipo(
     datos: schemas.EquipoUpdate,
     db: Session = Depends(get_db)
 ):
-    """Actualiza los datos técnicos, categorías o precios de una laptop existente."""
-    equipo = db.query(models.Equipo).filter_by(id_equipo=id_equipo).first()
+    """Actualiza los datos técnicos, visibilidad, categorías o precios de una laptop (con reajuste en Tesorería si cambia el costo)."""
+    equipo = db.query(models.Equipo).filter_by(id_equipo=id_equipo).with_for_update().first()
     if not equipo:
         raise HTTPException(status_code=404, detail="Equipo no encontrado.")
 
@@ -503,12 +621,78 @@ def actualizar_equipo(
             raise HTTPException(status_code=400, detail=f"El código interno '{datos.codigo_interno}' ya pertenece a otro equipo.")
         equipo.codigo_interno = datos.codigo_interno
 
+    # Reajuste contable si cambió precio_compra en un equipo pagado desde Tesorería
+    if datos.precio_compra is not None:
+        nuevo_costo = round(float(datos.precio_compra), 2)
+        costo_actual = round(float(equipo.precio_compra), 2)
+        diff = round(nuevo_costo - costo_actual, 2)
+        if abs(diff) > 0.009:
+            if equipo.estado == "vendido":
+                raise HTTPException(status_code=400, detail="No se puede modificar el precio de compra de un equipo que ya fue vendido.")
+            if equipo.origen_registro == "compra_tesoreria":
+                id_cuenta_aj = datos.id_cuenta_ajuste
+                if not id_cuenta_aj:
+                    cuentas_orig = (
+                        db.query(models.TransaccionLibroDiario.id_cuenta_origen)
+                        .filter(
+                            models.TransaccionLibroDiario.id_equipo == id_equipo,
+                            models.TransaccionLibroDiario.tipo_movimiento == "compra_equipo",
+                            models.TransaccionLibroDiario.id_cuenta_origen.isnot(None)
+                        )
+                        .distinct()
+                        .all()
+                    )
+                    if len(cuentas_orig) == 1:
+                        id_cuenta_aj = cuentas_orig[0][0]
+                    else:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Debes seleccionar la billetera para reajustar la diferencia del precio de compra en Tesorería."
+                        )
+
+                cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=id_cuenta_aj).with_for_update().first()
+                if not cuenta:
+                    raise HTTPException(status_code=404, detail="La cuenta de ajuste seleccionada no existe.")
+
+                if diff > 0:
+                    if float(cuenta.saldo_actual) < diff:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Saldo insuficiente en {cuenta.nombre} para cubrir el aumento de costo (${diff:.2f})."
+                        )
+                    cuenta.saldo_actual = round(float(cuenta.saldo_actual) - diff, 2)
+                    asiento_aj = models.TransaccionLibroDiario(
+                        tipo_movimiento="ajuste_compra",
+                        id_cuenta_origen=cuenta.id_cuenta,
+                        id_equipo=equipo.id_equipo,
+                        monto_total=diff,
+                        impacto_capital=-diff,
+                        impacto_ganancia=0.0,
+                        concepto=f"Ajuste alza costo {equipo.codigo_interno} (+${diff:.2f} en {cuenta.nombre})",
+                        referencia_pago=datos.referencia_ajuste
+                    )
+                    db.add(asiento_aj)
+                else:
+                    reembolso = abs(diff)
+                    cuenta.saldo_actual = round(float(cuenta.saldo_actual) + reembolso, 2)
+                    asiento_aj = models.TransaccionLibroDiario(
+                        tipo_movimiento="ajuste_compra",
+                        id_cuenta_destino=cuenta.id_cuenta,
+                        id_equipo=equipo.id_equipo,
+                        monto_total=reembolso,
+                        impacto_capital=reembolso,
+                        impacto_ganancia=0.0,
+                        concepto=f"Ajuste rebaja costo {equipo.codigo_interno} (+${reembolso:.2f} devueltos a {cuenta.nombre})",
+                        referencia_pago=datos.referencia_ajuste
+                    )
+                    db.add(asiento_aj)
+
     update_fields = [
         "serial_fabricante", "id_modelo", "id_pantalla", "ram_gb", "ram_detalles",
         "almacenamiento_gb", "almacenamiento_detalles", "condicion", "grado_estetico",
         "salud_bateria_porcentaje", "ciclos_bateria", "detalles_observaciones",
         "caja", "cargador", "garantia_meses", "precio_compra", "precio_venta",
-        "precio_oferta", "estado", "categorias", "ideal_software"
+        "precio_oferta", "estado", "publicado_tienda", "categorias", "ideal_software"
     ]
     for field in update_fields:
         val = getattr(datos, field, None)
@@ -528,10 +712,11 @@ def actualizar_equipo(
 @app.delete("/api/admin/laptops/{id_equipo}")
 def eliminar_equipo(
     id_equipo: int,
+    datos: Optional[schemas.EquipoDeleteRequest] = Body(default=None),
     db: Session = Depends(get_db)
 ):
-    """Elimina una laptop del inventario y sus archivos multimedia asociados (solo si no ha sido vendida)."""
-    equipo = db.query(models.Equipo).filter_by(id_equipo=id_equipo).first()
+    """Elimina una laptop no vendida y opcionalmente reembolsa su costo a Tesorería (con comisión si aplica)."""
+    equipo = db.query(models.Equipo).filter_by(id_equipo=id_equipo).with_for_update().first()
     if not equipo:
         raise HTTPException(status_code=404, detail="Equipo no encontrado.")
 
@@ -539,6 +724,58 @@ def eliminar_equipo(
     venta_asociada = db.query(models.Venta).filter_by(id_equipo=id_equipo).first()
     if venta_asociada:
         raise HTTPException(status_code=400, detail="No se puede eliminar un equipo que ya posee una venta registrada en el sistema.")
+
+    codigo = equipo.codigo_interno
+    devolver = datos.devolver_dinero if datos is not None else (equipo.origen_registro == "compra_tesoreria")
+
+    if devolver:
+        reembolsos_list = datos.reembolsos if (datos and datos.reembolsos) else []
+        if not reembolsos_list and datos is None and equipo.origen_registro == "compra_tesoreria":
+            # Fallback automático para llamadas DELETE simples sin body
+            txs_compra = (
+                db.query(models.TransaccionLibroDiario)
+                .filter(
+                    models.TransaccionLibroDiario.id_equipo == id_equipo,
+                    models.TransaccionLibroDiario.tipo_movimiento == "compra_equipo",
+                    models.TransaccionLibroDiario.id_cuenta_origen.isnot(None)
+                )
+                .all()
+            )
+            reembolsos_list = [
+                schemas.PagoCuentaItem(id_cuenta=tx.id_cuenta_origen, monto=float(tx.monto_total))
+                for tx in txs_compra
+            ]
+
+        if not reembolsos_list:
+            raise HTTPException(status_code=400, detail="Debes indicar al menos una billetera y monto para registrar el reembolso.")
+
+        comision = round(float(datos.comision_retenida if datos else 0.0), 2)
+        if comision < 0:
+            raise HTTPException(status_code=400, detail="La comisión retenida no puede ser negativa.")
+
+        for idx, r in enumerate(reembolsos_list):
+            monto_r = round(float(r.monto), 2)
+            if monto_r <= 0:
+                raise HTTPException(status_code=400, detail="Cada monto de reembolso debe ser mayor a cero.")
+            cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=r.id_cuenta).with_for_update().first()
+            if not cuenta:
+                raise HTTPException(status_code=404, detail=f"La billetera destino #{r.id_cuenta} no existe.")
+            cuenta.saldo_actual = round(float(cuenta.saldo_actual) + monto_r, 2)
+            comision_fila = comision if idx == 0 else 0.0
+            nota_com = f" (Comisión retenida: ${comision:.2f})" if comision_fila > 0 else ""
+            asiento_reem = models.TransaccionLibroDiario(
+                tipo_movimiento="reembolso_compra",
+                id_cuenta_destino=cuenta.id_cuenta,
+                id_equipo=equipo.id_equipo,
+                monto_total=monto_r,
+                impacto_capital=monto_r,
+                impacto_ganancia=0.0,
+                comision_monto=comision_fila,
+                concepto=f"Reembolso compra eliminada {codigo} ({cuenta.nombre}){nota_com}",
+                referencia_pago=r.referencia_pago,
+                notas=datos.notas if datos else None
+            )
+            db.add(asiento_reem)
 
     # Borrar archivos multimedia físicos de disco
     for media in equipo.multimedia:
@@ -551,7 +788,7 @@ def eliminar_equipo(
                 except Exception as e:
                     print(f"Error borrando archivo de disco {ruta_disco}: {e}")
 
-    codigo = equipo.codigo_interno
+    db.flush()
     db.delete(equipo)
     db.commit()
     return {"message": f"Equipo {codigo} y sus archivos asociados han sido eliminados del inventario."}
@@ -770,9 +1007,30 @@ async def registrar_venta_y_disparar_n8n(
     if equipo.estado != "disponible":
         raise HTTPException(status_code=400, detail=f"El equipo {equipo.codigo_interno} ya no está disponible (Estado actual: {equipo.estado}).")
 
-    cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_destino).with_for_update().first()
-    if not cuenta:
-        raise HTTPException(status_code=404, detail="La cuenta receptora de fondos no existe.")
+    # 3. Cálculos financieros y soporte Trade-In
+    precio_venta = round(float(equipo.precio_venta), 2)
+    costo_equipo = round(float(equipo.precio_compra), 2)
+    ganancia_neta = round(precio_venta - costo_equipo, 2)
+    monto_trade_in = round(float(datos.monto_trade_in or 0.0), 2)
+
+    if monto_trade_in < 0 or monto_trade_in > precio_venta:
+        raise HTTPException(status_code=400, detail="El monto de trade-in debe estar entre $0 y el precio de venta.")
+
+    monto_liquido = round(precio_venta - monto_trade_in, 2)
+    cuenta = None
+    if monto_liquido > 0:
+        if not datos.id_cuenta_destino:
+            raise HTTPException(status_code=400, detail="Debe seleccionar la cuenta receptora de fondos.")
+        cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_destino).with_for_update().first()
+        if not cuenta:
+            raise HTTPException(status_code=404, detail="La cuenta receptora de fondos no existe.")
+
+    if datos.id_equipo_trade_in:
+        if datos.id_equipo_trade_in == equipo.id_equipo:
+            raise HTTPException(status_code=400, detail="El equipo de parte de pago no puede ser el mismo equipo vendido.")
+        eq_ti = db.query(models.Equipo).filter_by(id_equipo=datos.id_equipo_trade_in).first()
+        if not eq_ti:
+            raise HTTPException(status_code=404, detail="El equipo indicado como trade-in no existe en inventario.")
 
     # 2. Cliente (buscar o crear)
     cliente = db.query(models.Cliente).filter_by(cedula_rif=datos.cedula_cliente.strip().upper()).first()
@@ -793,17 +1051,13 @@ async def registrar_venta_y_disparar_n8n(
         if datos.correo_cliente:
             cliente.correo = datos.correo_cliente.strip()
 
-    # 3. Cálculos financieros
-    precio_venta = float(equipo.precio_venta)
-    costo_equipo = float(equipo.precio_compra)
-    ganancia_neta = precio_venta - costo_equipo
-
     numero_orden = f"ZT-ORD-{int(datetime.now().timestamp())}"
 
     # 4. Asiento Contable (Doble Impacto: Retorno de Capital + Ganancia Realizada)
     asiento = models.TransaccionLibroDiario(
         tipo_movimiento="venta_equipo",
-        id_cuenta_destino=cuenta.id_cuenta,
+        id_cuenta_destino=cuenta.id_cuenta if cuenta else None,
+        id_equipo=equipo.id_equipo,
         monto_total=precio_venta,
         impacto_capital=costo_equipo,
         impacto_ganancia=ganancia_neta,
@@ -813,28 +1067,52 @@ async def registrar_venta_y_disparar_n8n(
     db.add(asiento)
     db.flush()
 
-    # Actualizar saldo de la cuenta
-    cuenta.saldo_actual = float(cuenta.saldo_actual) + precio_venta
+    if cuenta and monto_liquido > 0:
+        cuenta.saldo_actual = round(float(cuenta.saldo_actual) + monto_liquido, 2)
 
     # 5. Marcar equipo como vendido
     equipo.estado = "vendido"
     equipo.fecha_venta = func.now()
 
     # 6. Registrar Venta
+    metodo_desc = datos.metodo_pago_nombre
+    if monto_trade_in > 0 and monto_liquido > 0:
+        metodo_desc = f"{datos.metodo_pago_nombre} + Trade-In"
+    elif monto_trade_in > 0 and monto_liquido == 0:
+        metodo_desc = "Trade-In 100%"
+
     nueva_venta = models.Venta(
         numero_orden=numero_orden,
         id_cliente=cliente.id_cliente,
         id_equipo=equipo.id_equipo,
+        tipo_venta="contado",
         precio_venta=precio_venta,
         costo_equipo=costo_equipo,
         ganancia_neta=ganancia_neta,
-        id_cuenta_destino=cuenta.id_cuenta,
-        metodo_pago_nombre=datos.metodo_pago_nombre,
+        id_cuenta_destino=cuenta.id_cuenta if cuenta else None,
+        metodo_pago_nombre=metodo_desc,
         referencia_comprobante=datos.referencia_comprobante,
+        monto_trade_in=monto_trade_in,
+        id_equipo_trade_in=datos.id_equipo_trade_in,
         id_transaccion_contable=asiento.id_transaccion,
         n8n_procesado=False
     )
     db.add(nueva_venta)
+    db.flush()
+    asiento.id_venta = nueva_venta.id_venta
+
+    if monto_trade_in > 0:
+        asiento_ti = models.TransaccionLibroDiario(
+            tipo_movimiento="trade_in_equipo",
+            id_equipo=datos.id_equipo_trade_in,
+            id_venta=nueva_venta.id_venta,
+            monto_total=monto_trade_in,
+            impacto_capital=-monto_trade_in,
+            impacto_ganancia=0.0,
+            concepto=f"Trade-in recibido en venta {numero_orden}" + (f" ({datos.trade_in_nota})" if datos.trade_in_nota else "")
+        )
+        db.add(asiento_ti)
+
     db.commit()
     db.refresh(nueva_venta)
 
@@ -886,8 +1164,10 @@ async def registrar_venta_y_disparar_n8n(
             "precio_venta": precio_venta,
             "capital_recuperado": costo_equipo,
             "ganancia_neta": ganancia_neta,
-            "cuenta_receptora": cuenta.nombre,
-            "saldo_actualizado": float(cuenta.saldo_actual)
+            "monto_liquido": monto_liquido,
+            "monto_trade_in": monto_trade_in,
+            "cuenta_receptora": cuenta.nombre if cuenta else "Trade-In 100%",
+            "saldo_actualizado": float(cuenta.saldo_actual) if cuenta else 0.0
         },
         "webhook_n8n": {
             "enviado": n8n_enviado,
@@ -903,20 +1183,47 @@ async def registrar_venta_y_disparar_n8n(
 @app.get("/api/admin/tesoreria/balance", response_model=schemas.BalancePatrimonioResponse)
 def get_balance_patrimonio(db: Session = Depends(get_db)):
     """
-    Calcula el balance contable en tiempo real:
-    - Saldo Total en Billeteras
-    - Capital de Trabajo acumulado
-    - Ganancias Acumuladas
+    Calcula el balance contable y patrimonial en tiempo real:
+    - Saldo Total en Billeteras (liquidez)
+    - Capital de Trabajo líquido vs Ganancias Acumuladas
+    - Capital Invertido en Inventario (costo) y Valor Proyectado de Venta
+    - Crédito por Cobrar (contratos activos)
+    - Patrimonio Real al Costo y Patrimonio Proyectado si se vende todo
     """
-    cuentas = db.query(models.CuentaFinanciera).filter_by(activa=True).all()
-    saldo_total = sum(float(c.saldo_actual) for c in cuentas)
+    cuentas = db.query(models.CuentaFinanciera).filter_by(activa=True).order_by(models.CuentaFinanciera.id_cuenta.asc()).all()
+    saldo_total = round(sum(float(c.saldo_actual) for c in cuentas), 2)
 
     # Impacto total en Capital y Ganancia a partir del Libro Diario
     res_capital = db.query(func.coalesce(func.sum(models.TransaccionLibroDiario.impacto_capital), 0)).scalar()
     res_ganancia = db.query(func.coalesce(func.sum(models.TransaccionLibroDiario.impacto_ganancia), 0)).scalar()
 
-    capital_trabajo = float(res_capital)
-    ganancia_acumulada = float(res_ganancia)
+    capital_trabajo = round(float(res_capital), 2)
+    ganancia_acumulada = round(float(res_ganancia), 2)
+
+    # Valor de inventario en stock (equipos aún no vendidos ni entregados en financiamiento)
+    inv_totals = (
+        db.query(
+            func.coalesce(func.sum(models.Equipo.precio_compra), 0),
+            func.coalesce(func.sum(models.Equipo.precio_venta), 0),
+        )
+        .filter(models.Equipo.estado.in_(["disponible", "reservado", "servicio_tecnico"]))
+        .first()
+    )
+    capital_en_inventario = round(float(inv_totals[0] or 0), 2)
+    valor_venta_inventario = round(float(inv_totals[1] or 0), 2)
+
+    credito_por_cobrar = round(
+        float(
+            db.query(func.coalesce(func.sum(models.ContratoFinanciamiento.saldo_pendiente), 0))
+            .filter(models.ContratoFinanciamiento.estado_contrato == "activo")
+            .scalar()
+            or 0
+        ),
+        2,
+    )
+
+    patrimonio_real_costo = round(saldo_total + capital_en_inventario + credito_por_cobrar, 2)
+    patrimonio_proyectado_venta = round(saldo_total + valor_venta_inventario + credito_por_cobrar, 2)
 
     cuentas_resp = [
         schemas.CuentaFinancieraResponse(
@@ -933,6 +1240,11 @@ def get_balance_patrimonio(db: Session = Depends(get_db)):
         saldo_total_billeteras=saldo_total,
         capital_trabajo=capital_trabajo,
         ganancia_acumulada=ganancia_acumulada,
+        capital_en_inventario=capital_en_inventario,
+        valor_venta_inventario=valor_venta_inventario,
+        credito_por_cobrar=credito_por_cobrar,
+        patrimonio_real_costo=patrimonio_real_costo,
+        patrimonio_proyectado_venta=patrimonio_proyectado_venta,
         cuentas=cuentas_resp
     )
 
@@ -971,11 +1283,15 @@ def listar_movimientos_libro_diario(db: Session = Depends(get_db), limite: int =
             "tipo_movimiento": m.tipo_movimiento,
             "cuenta_origen": m.cuenta_origen.nombre if m.cuenta_origen else None,
             "cuenta_destino": m.cuenta_destino.nombre if m.cuenta_destino else None,
+            "id_equipo": m.id_equipo,
+            "id_venta": m.id_venta,
             "monto_total": float(m.monto_total),
             "impacto_capital": float(m.impacto_capital),
             "impacto_ganancia": float(m.impacto_ganancia),
+            "comision_monto": float(m.comision_monto or 0.0),
             "concepto": m.concepto,
-            "referencia": m.referencia_pago
+            "referencia": m.referencia_pago,
+            "notas": m.notas
         }
         for m in movimientos
     ]
@@ -1050,14 +1366,97 @@ def registrar_movimiento_tesoreria(
             raise HTTPException(status_code=400, detail="Debe indicar cuenta origen y cuenta destino.")
         if datos.id_cuenta_origen == datos.id_cuenta_destino:
             raise HTTPException(status_code=400, detail="La cuenta de origen y destino no pueden ser la misma.")
-        c_orig = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_origen).first()
-        c_dest = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_destino).first()
+        c_orig = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_origen).with_for_update().first()
+        c_dest = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_destino).with_for_update().first()
         if not c_orig or float(c_orig.saldo_actual) < monto:
             raise HTTPException(status_code=400, detail="Saldo insuficiente en la cuenta de origen.")
         if not c_dest:
             raise HTTPException(status_code=404, detail="Cuenta destino no encontrada.")
-        c_orig.saldo_actual = float(c_orig.saldo_actual) - monto
-        c_dest.saldo_actual = float(c_dest.saldo_actual) + monto
+
+        monto_entrada = round(float(datos.monto_destino), 2) if datos.monto_destino is not None else round(monto, 2)
+        if monto_entrada <= 0:
+            raise HTTPException(status_code=400, detail="El monto recibido en destino debe ser mayor a cero.")
+
+        c_orig.saldo_actual = round(float(c_orig.saldo_actual) - monto, 2)
+        c_dest.saldo_actual = round(float(c_dest.saldo_actual) + monto_entrada, 2)
+        diferencia = round(monto_entrada - monto, 2)
+
+        if abs(diferencia) <= 0.009:
+            asiento = models.TransaccionLibroDiario(
+                tipo_movimiento="transferencia_cuentas",
+                id_cuenta_origen=datos.id_cuenta_origen,
+                id_cuenta_destino=datos.id_cuenta_destino,
+                monto_total=monto,
+                impacto_capital=0.0,
+                impacto_ganancia=0.0,
+                concepto=f"{datos.concepto} ({c_orig.nombre} -> {c_dest.nombre})",
+                referencia_pago=datos.referencia_pago,
+                notas=datos.notas
+            )
+            db.add(asiento)
+            db.commit()
+            db.refresh(asiento)
+            return {"message": "Transferencia registrada con éxito en el libro diario", "id_transaccion": asiento.id_transaccion}
+
+        elif diferencia < 0:
+            comision = round(abs(diferencia), 2)
+            asiento_tr = models.TransaccionLibroDiario(
+                tipo_movimiento="transferencia_cuentas",
+                id_cuenta_origen=datos.id_cuenta_origen,
+                id_cuenta_destino=datos.id_cuenta_destino,
+                monto_total=monto_entrada,
+                impacto_capital=0.0,
+                impacto_ganancia=0.0,
+                concepto=f"{datos.concepto} ({c_orig.nombre} -> {c_dest.nombre})",
+                referencia_pago=datos.referencia_pago,
+                notas=datos.notas
+            )
+            asiento_com = models.TransaccionLibroDiario(
+                tipo_movimiento="comision_cambio",
+                id_cuenta_origen=datos.id_cuenta_origen,
+                monto_total=comision,
+                impacto_capital=-comision,
+                impacto_ganancia=0.0,
+                comision_monto=comision,
+                concepto=f"Comisión cambio {c_orig.nombre} -> {c_dest.nombre}: {datos.concepto}",
+                referencia_pago=datos.referencia_pago,
+                notas=datos.notas
+            )
+            db.add(asiento_tr)
+            db.add(asiento_com)
+            db.commit()
+            db.refresh(asiento_tr)
+            return {"message": f"Transferencia y comisión (-${comision:.2f}) registradas en el libro diario", "id_transaccion": asiento_tr.id_transaccion}
+
+        else:
+            beneficio = round(diferencia, 2)
+            asiento_tr = models.TransaccionLibroDiario(
+                tipo_movimiento="transferencia_cuentas",
+                id_cuenta_origen=datos.id_cuenta_origen,
+                id_cuenta_destino=datos.id_cuenta_destino,
+                monto_total=monto,
+                impacto_capital=0.0,
+                impacto_ganancia=0.0,
+                concepto=f"{datos.concepto} ({c_orig.nombre} -> {c_dest.nombre})",
+                referencia_pago=datos.referencia_pago,
+                notas=datos.notas
+            )
+            asiento_com = models.TransaccionLibroDiario(
+                tipo_movimiento="comision_cambio",
+                id_cuenta_destino=datos.id_cuenta_destino,
+                monto_total=beneficio,
+                impacto_capital=beneficio,
+                impacto_ganancia=0.0,
+                comision_monto=beneficio,
+                concepto=f"Spread positivo cambio {c_orig.nombre} -> {c_dest.nombre}: {datos.concepto}",
+                referencia_pago=datos.referencia_pago,
+                notas=datos.notas
+            )
+            db.add(asiento_tr)
+            db.add(asiento_com)
+            db.commit()
+            db.refresh(asiento_tr)
+            return {"message": f"Transferencia y spread positivo (+${beneficio:.2f}) registrados en el libro diario", "id_transaccion": asiento_tr.id_transaccion}
 
     else:
         raise HTTPException(status_code=400, detail=f"Tipo de movimiento no válido: {datos.tipo_movimiento}")
