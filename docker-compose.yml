@@ -33,6 +33,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-zendrox_user}:${POSTGRES_PASSWORD:-Zendrox_UltraSecret_2026!}@db:5432/${POSTGRES_DB:-zendroxtech_db}
       UPLOAD_DIR: /uploads/laptops
       N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://host.docker.internal:5678/webhook/notas-entrega}
+      N8N_CONTRATO_WEBHOOK_URL: ${N8N_CONTRATO_WEBHOOK_URL:-http://host.docker.internal:5678/webhook/contratos-financiamiento}
     volumes:
       - ./uploads/laptops:/uploads/laptops
     depends_on:

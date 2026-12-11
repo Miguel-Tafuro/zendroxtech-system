@@ -1,0 +1,269 @@
+{
+  "name": "contratos de financiamiento (Webhook POS)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contratos-financiamiento",
+        "responseMode": "onReceived",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -60,
+        448
+      ],
+      "id": "webhook-contrato-trigger",
+      "name": "Webhook Contrato",
+      "webhookId": "contratos-financiamiento"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json.body || $input.item.json;\nconst cedulaRaw = String(d.cedula_cliente || '').trim().toUpperCase();\nconst cedulaLimpia = cedulaRaw.replace(/^[VEJGP]-?/i, '');\n\nreturn [{\n  json: {\n    numero_contrato: d.numero_contrato || '',\n    numero_orden: d.numero_orden || '',\n    nombre_cliente: d.nombre_cliente || '',\n    cedula_cliente: cedulaLimpia,\n    cedula_completa: cedulaRaw,\n    telefono_cliente: d.telefono_cliente || '',\n    correo: d.correo || 'ventas@zendroxtech.com',\n    ubicacion: d.ubicacion || '',\n    equipo: d.equipo || '',\n    serial_fabricante: d.serial_fabricante || 'N/A',\n    ram: d.ram || '',\n    almacenamiento: d.almacenamiento || '',\n    ajuste_hardware: d.ajuste_hardware || 'Sin modificaciones adicionales',\n    precio_total: Number(d.precio_total || 0).toFixed(2),\n    monto_inicial: Number(d.monto_inicial || 0).toFixed(2),\n    saldo_financiado: Number(d.saldo_financiado || 0).toFixed(2),\n    cantidad_cuotas: String(d.cantidad_cuotas || '0'),\n    cronograma_cuotas: d.cronograma_cuotas || '',\n    metodo_pago: d.metodo_pago || '',\n    fecha_hoy: d.fecha_hoy || '',\n    garantia_meses: String(d.garantia_meses || '2'),\n    garantia_dias: String(d.garantia_dias || '60')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        448
+      ],
+      "id": "normalizador-contrato-js",
+      "name": "Normalizador Contrato JS"
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "1473006394",
+        "text": "=📑 *NUEVO CONTRATO DE FINANCIAMIENTO*\n\n📄 *Contrato:* `{{ $json.numero_contrato }}`\n📋 *Orden:* `{{ $json.numero_orden }}`\n👤 *Cliente:* {{ $json.nombre_cliente }} ({{ $json.cedula_completa }})\n📞 *Teléfono:* {{ $json.telefono_cliente }}\n💻 *Equipo:* {{ $json.equipo }}\n💵 *Total Contrato:* ${{ $json.precio_total }}\n💰 *Inicial Recibido:* ${{ $json.monto_inicial }}\n🗓️ *Saldo Financiado ({{ $json.cantidad_cuotas }} cuotas):* ${{ $json.saldo_financiado }}\n📌 *Cronograma:* {{ $json.cronograma_cuotas }}\n📅 *Fecha:* {{ $json.fecha_hoy }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        300,
+        620
+      ],
+      "id": "telegram-notif-contrato",
+      "name": "Notificación Telegram Contrato",
+      "credentials": {
+        "telegramApi": {
+          "id": "notasEntregaBotCred",
+          "name": "Bot Notas de Entrega"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "copy",
+        "fileId": {
+          "__rl": true,
+          "value": "REEMPLAZAR_CON_GOOGLE_DOC_ID_DEL_CONTRATO",
+          "mode": "id"
+        },
+        "name": "=contrato {{ $json.numero_contrato }} {{ $json.nombre_cliente }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        300,
+        448
+      ],
+      "id": "copy-file-contrato",
+      "name": "Copy file Contrato",
+      "continueOnFail": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "tyWvwW8QhKmi5xAJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "={{ $json.id }}",
+        "actionsUi": {
+          "actionFields": [
+            { "action": "replaceAll", "text": "{{numero_contrato}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.numero_contrato }}" },
+            { "action": "replaceAll", "text": "{{numero_orden}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.numero_orden }}" },
+            { "action": "replaceAll", "text": "{{nombre_cliente}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.nombre_cliente }}" },
+            { "action": "replaceAll", "text": "{{cedula_cliente}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.cedula_cliente }}" },
+            { "action": "replaceAll", "text": "{{cedula_completa}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.cedula_completa }}" },
+            { "action": "replaceAll", "text": "{{telefono_cliente}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.telefono_cliente }}" },
+            { "action": "replaceAll", "text": "{{correo}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.correo }}" },
+            { "action": "replaceAll", "text": "{{ubicacion}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.ubicacion }}" },
+            { "action": "replaceAll", "text": "{{equipo}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.equipo }}" },
+            { "action": "replaceAll", "text": "{{serial_fabricante}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.serial_fabricante }}" },
+            { "action": "replaceAll", "text": "{{ram}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.ram }}" },
+            { "action": "replaceAll", "text": "{{almacenamiento}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.almacenamiento }}" },
+            { "action": "replaceAll", "text": "{{ajuste_hardware}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.ajuste_hardware }}" },
+            { "action": "replaceAll", "text": "{{precio_total}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.precio_total }}" },
+            { "action": "replaceAll", "text": "{{monto_inicial}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.monto_inicial }}" },
+            { "action": "replaceAll", "text": "{{saldo_financiado}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.saldo_financiado }}" },
+            { "action": "replaceAll", "text": "{{cantidad_cuotas}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.cantidad_cuotas }}" },
+            { "action": "replaceAll", "text": "{{cronograma_cuotas}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.cronograma_cuotas }}" },
+            { "action": "replaceAll", "text": "{{metodo_pago}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.metodo_pago }}" },
+            { "action": "replaceAll", "text": "{{fecha_hoy}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.fecha_hoy }}" },
+            { "action": "replaceAll", "text": "{{garantia_meses}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.garantia_meses }}" },
+            { "action": "replaceAll", "text": "{{garantia_dias}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.garantia_dias }}" }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        480,
+        448
+      ],
+      "id": "update-contrato-gdocs",
+      "name": "Update Contrato Google Docs",
+      "continueOnFail": true,
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "googleDocsOAuthCred",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.documentId }}",
+          "mode": "id"
+        },
+        "options": {
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "application/pdf"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        660,
+        448
+      ],
+      "id": "download-contrato-pdf",
+      "name": "Download Contrato PDF",
+      "continueOnFail": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "tyWvwW8QhKmi5xAJ",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($binary && $binary.data) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        840,
+        448
+      ],
+      "id": "check-pdf-contrato",
+      "name": "¿PDF Contrato Generado?"
+    },
+    {
+      "parameters": {
+        "operation": "sendDocument",
+        "chatId": "1473006394",
+        "binaryData": true,
+        "additionalFields": {
+          "fileName": "=contrato {{ $('Normalizador Contrato JS').item.json.numero_contrato }} {{ $('Normalizador Contrato JS').item.json.nombre_cliente }}.pdf",
+          "caption": "=📑 *Contrato {{ $('Normalizador Contrato JS').item.json.numero_contrato }}*\n👤 *Cliente:* {{ $('Normalizador Contrato JS').item.json.nombre_cliente }}\n💻 *Equipo:* {{ $('Normalizador Contrato JS').item.json.equipo }}\n💵 *Total:* ${{ $('Normalizador Contrato JS').item.json.precio_total }} (Inicial: ${{ $('Normalizador Contrato JS').item.json.monto_inicial }})\n🗓️ *Cuotas:* {{ $('Normalizador Contrato JS').item.json.cronograma_cuotas }}"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1020,
+        360
+      ],
+      "id": "send-contrato-pdf",
+      "name": "Send Contrato PDF",
+      "continueOnFail": true,
+      "credentials": {
+        "telegramApi": {
+          "id": "notasEntregaBotCred",
+          "name": "Bot Notas de Entrega"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "1473006394",
+        "text": "=⚠️ *ALERTA PDF CONTRATO FINANCIAMIENTO*\n\nEl contrato `{{ $('Normalizador Contrato JS').item.json.numero_contrato }}` fue registrado en BD, *pero falta configurar o validar la plantilla Google Docs en el nodo Copy file Contrato*.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1020,
+        540
+      ],
+      "id": "telegram-error-contrato",
+      "name": "Alerta Error PDF Contrato",
+      "credentials": {
+        "telegramApi": {
+          "id": "notasEntregaBotCred",
+          "name": "Bot Notas de Entrega"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Contrato": {
+      "main": [[{ "node": "Normalizador Contrato JS", "type": "main", "index": 0 }]]
+    },
+    "Normalizador Contrato JS": {
+      "main": [[
+        { "node": "Copy file Contrato", "type": "main", "index": 0 },
+        { "node": "Notificación Telegram Contrato", "type": "main", "index": 0 }
+      ]]
+    },
+    "Copy file Contrato": {
+      "main": [[{ "node": "Update Contrato Google Docs", "type": "main", "index": 0 }]]
+    },
+    "Update Contrato Google Docs": {
+      "main": [[{ "node": "Download Contrato PDF", "type": "main", "index": 0 }]]
+    },
+    "Download Contrato PDF": {
+      "main": [[{ "node": "¿PDF Contrato Generado?", "type": "main", "index": 0 }]]
+    },
+    "¿PDF Contrato Generado?": {
+      "main": [
+        [{ "node": "Send Contrato PDF", "type": "main", "index": 0 }],
+        [{ "node": "Alerta Error PDF Contrato", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "id": "WbContratoZendrox2026"
+}

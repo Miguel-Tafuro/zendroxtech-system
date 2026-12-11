@@ -1,5 +1,5 @@
 import React from "react";
-import { X, PlusCircle, Wallet, Trash2, Eye, EyeOff, Plus, AlertTriangle } from "lucide-react";
+import { X, PlusCircle, Wallet, Trash2, Eye, EyeOff, Plus, AlertTriangle, Cpu, HardDrive } from "lucide-react";
 
 export default function ModalLaptopForm({
   isOpen,
@@ -69,6 +69,56 @@ export default function ModalLaptopForm({
           referencia_pago: pagosCompra[0]?.referencia_pago || ""
         }
       ]
+    });
+  };
+
+  const opcionesHardware = Array.isArray(formLaptop.opciones_hardware) ? formLaptop.opciones_hardware : [];
+
+  const handleAgregarOpcionHardware = (tipo = "ram", diffInicial = "50") => {
+    const esRam = tipo === "ram";
+    setFormLaptop({
+      ...formLaptop,
+      opciones_hardware: [
+        ...opcionesHardware,
+        {
+          tipo,
+          capacidad_gb: esRam ? String((parseInt(formLaptop.ram_gb, 10) || 16) * 2) : "1024",
+          etiqueta: esRam
+            ? `${(parseInt(formLaptop.ram_gb, 10) || 16) * 2} GB RAM DDR4/DDR5`
+            : "1 TB SSD NVMe",
+          diferencia_precio: diffInicial,
+          es_base: false
+        }
+      ]
+    });
+  };
+
+  const handleCopiarBaseComoOpciones = () => {
+    const baseRamGb = parseInt(formLaptop.ram_gb, 10) || 16;
+    const baseStoGb = parseInt(formLaptop.almacenamiento_gb, 10) || 512;
+    const baseRamLabel = (formLaptop.ram_detalles || `${baseRamGb} GB RAM`).trim();
+    const baseStoLabel = (formLaptop.almacenamiento_detalles || `${baseStoGb} GB SSD`).trim();
+    setFormLaptop({
+      ...formLaptop,
+      opciones_hardware: [
+        { tipo: "ram", capacidad_gb: String(baseRamGb), etiqueta: `${baseRamLabel} (Base)`, diferencia_precio: "0", es_base: true },
+        { tipo: "almacenamiento", capacidad_gb: String(baseStoGb), etiqueta: `${baseStoLabel} (Base)`, diferencia_precio: "0", es_base: true },
+        ...opcionesHardware.filter((op) => !op.es_base)
+      ]
+    });
+  };
+
+  const handleCambioOpcionHardware = (idx, campo, valor) => {
+    setFormLaptop({
+      ...formLaptop,
+      opciones_hardware: opcionesHardware.map((item, i) => (i === idx ? { ...item, [campo]: valor } : item))
+    });
+  };
+
+  const handleEliminarOpcionHardware = (idx) => {
+    setFormLaptop({
+      ...formLaptop,
+      opciones_hardware: opcionesHardware.filter((_, i) => i !== idx)
     });
   };
 
@@ -525,6 +575,103 @@ export default function ModalLaptopForm({
               className="w-4 h-4 rounded accent-emerald-500"
             />
           </label>
+
+          {/* Opciones Configurables de RAM y Almacenamiento en Tienda */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5" /> Opciones RAM / SSD en Tienda Online
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopiarBaseComoOpciones}
+                  className="text-[11px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                >
+                  + Base actual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAgregarOpcionHardware("ram", "50")}
+                  className="text-[11px] px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/40"
+                >
+                  + RAM
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAgregarOpcionHardware("almacenamiento", "80")}
+                  className="text-[11px] px-2 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 flex items-center gap-1"
+                >
+                  <HardDrive className="w-3 h-3" /> + SSD
+                </button>
+              </div>
+            </div>
+
+            {opcionesHardware.length === 0 ? (
+              <p className="text-[11px] text-slate-500">
+                Opcional: agrega variantes (ej. 32 GB RAM +$100 o 1 TB SSD +$80) para que el cliente elija en la tienda.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {opcionesHardware.map((op, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-slate-900 p-2 rounded-lg border border-slate-800">
+                    <div className="col-span-3">
+                      <select
+                        value={op.tipo}
+                        onChange={(e) => handleCambioOpcionHardware(idx, "tipo", e.target.value)}
+                        className="w-full bg-slate-800 border border-slate-700 rounded px-1.5 py-1.5 text-[11px] text-white"
+                      >
+                        <option value="ram">RAM</option>
+                        <option value="almacenamiento">SSD</option>
+                      </select>
+                    </div>
+                    <div className="col-span-2">
+                      <input
+                        type="number"
+                        min="1"
+                        placeholder="GB"
+                        value={op.capacidad_gb}
+                        onChange={(e) => handleCambioOpcionHardware(idx, "capacidad_gb", e.target.value)}
+                        className="w-full bg-slate-800 border border-slate-700 rounded px-1.5 py-1.5 text-[11px] text-white font-mono"
+                        title="Capacidad en GB"
+                        required
+                      />
+                    </div>
+                    <div className="col-span-4">
+                      <input
+                        type="text"
+                        placeholder="Etiqueta (ej. 32 GB)"
+                        value={op.etiqueta}
+                        onChange={(e) => handleCambioOpcionHardware(idx, "etiqueta", e.target.value)}
+                        className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-[11px] text-white"
+                        required
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="+$"
+                        value={op.diferencia_precio}
+                        onChange={(e) => handleCambioOpcionHardware(idx, "diferencia_precio", e.target.value)}
+                        className="w-full bg-slate-800 border border-slate-700 rounded px-1.5 py-1.5 text-[11px] text-emerald-300 font-mono"
+                        title="Diferencia de precio (+/- $)"
+                      />
+                    </div>
+                    <div className="col-span-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleEliminarOpcionHardware(idx)}
+                        className="p-1 text-rose-400 hover:bg-rose-500/15 rounded"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Categorías en Tienda (Pills Interactivas) */}
           <div>

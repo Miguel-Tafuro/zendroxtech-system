@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, date
 
 # -----------------------------------------------------------------------------
 # 1. ESQUEMAS DE HARDWARE Y CATÁLOGOS
@@ -77,6 +77,26 @@ class PagoCuentaItem(BaseModel):
     referencia_pago: Optional[str] = None
 
 
+class OpcionHardwareItem(BaseModel):
+    tipo: str  # 'ram' | 'almacenamiento'
+    capacidad_gb: int
+    etiqueta: str
+    diferencia_precio: float = 0.0
+    es_base: bool = False
+
+
+class OpcionHardwareResponse(BaseModel):
+    id_opcion: int
+    tipo: str
+    capacidad_gb: int
+    etiqueta: str
+    diferencia_precio: float
+    es_base: bool
+
+    class Config:
+        from_attributes = True
+
+
 class EquipoCreate(BaseModel):
     codigo_interno: str
     serial_fabricante: Optional[str] = None
@@ -102,6 +122,7 @@ class EquipoCreate(BaseModel):
     publicado_tienda: bool = True
     origen_registro: str = "inventario_inicial" # 'compra_tesoreria' | 'inventario_inicial' | 'parte_de_pago'
     pagos_compra: List[PagoCuentaItem] = []
+    opciones_hardware: List[OpcionHardwareItem] = []
 
 class EquipoUpdate(BaseModel):
     codigo_interno: Optional[str] = None
@@ -129,6 +150,7 @@ class EquipoUpdate(BaseModel):
     ideal_software: Optional[str] = None
     id_cuenta_ajuste: Optional[int] = None
     referencia_ajuste: Optional[str] = None
+    opciones_hardware: Optional[List[OpcionHardwareItem]] = None
 
 
 class EquipoDeleteRequest(BaseModel):
@@ -205,10 +227,26 @@ class PublicLaptopCatalogSchema(BaseModel):
     image: str = ""
     images: List[str] = []
     status: str = "disponible"
+    ramOptions: List[OpcionHardwareResponse] = []
+    storageOptions: List[OpcionHardwareResponse] = []
 
 # -----------------------------------------------------------------------------
 # 3. ESQUEMAS DE CLIENTE, VENTA Y N8N
 # -----------------------------------------------------------------------------
+
+class CuotaContratoInput(BaseModel):
+    numero_cuota: int
+    monto_esperado: float
+    fecha_vencimiento: date
+
+
+class PagarCuotaRequest(BaseModel):
+    id_cuenta_destino: int
+    monto_pagado: Optional[float] = None
+    metodo_pago_nombre: str = "Zelle"
+    referencia_comprobante: Optional[str] = None
+    notas: Optional[str] = None
+
 
 class VentaCreate(BaseModel):
     id_equipo: int
@@ -217,12 +255,19 @@ class VentaCreate(BaseModel):
     telefono_cliente: str
     correo_cliente: Optional[str] = ""
     ubicacion_cliente: str
+    tipo_venta: str = "contado"  # 'contado' | 'financiamiento'
+    precio_venta_final: Optional[float] = None
+    ajuste_precio_venta: float = 0.0
+    ajuste_hardware_nota: Optional[str] = None
     id_cuenta_destino: Optional[int] = None
     metodo_pago_nombre: str = "Zelle"
     referencia_comprobante: Optional[str] = None
     monto_trade_in: float = 0.0
     id_equipo_trade_in: Optional[int] = None
     trade_in_nota: Optional[str] = None
+    monto_inicial: float = 0.0
+    cuotas: List[CuotaContratoInput] = []
+    notas_contrato: Optional[str] = None
 
 class VentaResponse(BaseModel):
     id_venta: int

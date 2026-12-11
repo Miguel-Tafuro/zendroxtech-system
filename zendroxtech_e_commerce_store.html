@@ -545,6 +545,21 @@
 
                         <!-- Technical Specifications Table -->
                         <div class="mt-4">
+                            <div id="modalHardwareConfigBox" class="mb-4 hidden bg-[#121024] p-3.5 rounded-xl border border-purple-500/35 space-y-2.5">
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
+                                    <span>⚙️</span> Personaliza RAM y Almacenamiento
+                                </h3>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div id="modalRamSelectWrap" class="hidden min-w-0">
+                                        <label for="modalRamSelect" class="block text-[11px] font-semibold text-slate-300 mb-1">Memoria RAM</label>
+                                        <select id="modalRamSelect" onchange="updateModalConfiguredPrice()" class="w-full bg-[#090812] border border-purple-500/35 rounded-lg px-2.5 py-2 text-xs text-white font-semibold min-h-[44px]"></select>
+                                    </div>
+                                    <div id="modalStorageSelectWrap" class="hidden min-w-0">
+                                        <label for="modalStorageSelect" class="block text-[11px] font-semibold text-slate-300 mb-1">Almacenamiento SSD</label>
+                                        <select id="modalStorageSelect" onchange="updateModalConfiguredPrice()" class="w-full bg-[#090812] border border-purple-500/35 rounded-lg px-2.5 py-2 text-xs text-white font-semibold min-h-[44px]"></select>
+                                    </div>
+                                </div>
+                            </div>
                             <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Especificaciones Técnicas</h3>
                             <div id="modalSpecsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
                         </div>
@@ -1053,14 +1068,19 @@
             return `${baseUrl}?modelo=${encodeURIComponent(productId)}`;
         }
 
-        // Builds the single-product WhatsApp URL containing the model details and the direct link
-        function getWhatsAppCheckoutUrl(product) {
+        // Builds the single-product WhatsApp URL containing the model details and selected RAM/SSD config
+        function getWhatsAppCheckoutUrl(product, selectedRam = null, selectedStorage = null, overridePrice = null) {
             const modelUrl = getModelDirectUrl(product.id);
+            const finalPrice = overridePrice !== null ? overridePrice : product.price;
+            const ramText = selectedRam ? selectedRam.etiqueta : product.ramText;
+            const storageText = selectedStorage ? selectedStorage.etiqueta : product.storage;
+            const hasCustomConfig = Boolean(selectedRam || selectedStorage);
             const message = `¡Hola ZendroxTech! 👋 Vi este equipo en su tienda online y me interesa comprarlo:\n\n` +
                             `💻 *Modelo:* ${product.name}\n` +
                             `🏷️ *Condición:* ${product.condition} (SKU: ${product.sku})\n` +
+                            (hasCustomConfig ? `🧠 *RAM elegida:* ${ramText}\n💾 *Almacenamiento elegido:* ${storageText}\n` : ``) +
                             `🛡️ *Garantía:* ${product.warranty}\n` +
-                            `💵 *Precio en Divisas:* $${product.price}\n` +
+                            `💵 *Precio en Divisas:* $${finalPrice}\n` +
                             `🔗 *Enlace del modelo:* ${modelUrl}\n\n` +
                             `¿Sigue disponible?`;
             return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
@@ -1129,12 +1149,14 @@
                 const displayImage = product.image || (product.images && product.images[0]) || 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=800&q=80';
                 const displayWarranty = product.warranty || '2 Meses de Garantía';
                 const displayExtra = product.extra || 'Equipo revisado y garantizado';
+                const hasConfigurableHw = (product.ramOptions && product.ramOptions.length > 0) || (product.storageOptions && product.storageOptions.length > 0);
 
                 return `
                 <article class="product-card rounded-xl border border-purple-500/25 overflow-hidden flex flex-col justify-between shadow-lg">
                     <div>
                         <!-- Top Condition Badge -->
-                        <div class="px-3.5 pt-3 pb-1 flex items-center justify-end">
+                        <div class="px-3.5 pt-3 pb-1 flex items-center ${hasConfigurableHw ? 'justify-between' : 'justify-end'} gap-2">
+                            ${hasConfigurableHw ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-400/35">⚙️ Configurable RAM/SSD</span>` : ''}
                             <span class="text-[11px] font-bold px-2.5 py-0.5 rounded ${product.condition === 'Open Box' ? 'bg-purple-500/20 text-purple-200 border border-purple-400/40' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'}">
                                 ${product.condition}
                             </span>
@@ -1422,12 +1444,77 @@
             }
         });
 
+        let activeModalProduct = null;
+        let activeModalRamList = [];
+        let activeModalStorageList = [];
+
+        function _normalizeVariantOptions(options, fallbackLabel, fallbackGb) {
+            const list = Array.isArray(options) ? [...options] : [];
+            if (list.length === 0) return [];
+            const hasZeroOrBase = list.some(o => o.es_base || Number(o.diferencia_precio) === 0);
+            if (!hasZeroOrBase) {
+                list.unshift({
+                    id_opcion: "base",
+                    capacidad_gb: fallbackGb,
+                    etiqueta: `${fallbackLabel} (Base)`,
+                    diferencia_precio: 0,
+                    es_base: true
+                });
+            }
+            return list;
+        }
+
+        function updateModalConfiguredPrice() {
+            const product = activeModalProduct;
+            if (!product) return;
+
+            const ramSelect = document.getElementById("modalRamSelect");
+            const stoSelect = document.getElementById("modalStorageSelect");
+            const selectedRam = activeModalRamList.length > 0 && ramSelect
+                ? activeModalRamList.find(o => String(o.id_opcion) === String(ramSelect.value)) || activeModalRamList[0]
+                : null;
+            const selectedStorage = activeModalStorageList.length > 0 && stoSelect
+                ? activeModalStorageList.find(o => String(o.id_opcion) === String(stoSelect.value)) || activeModalStorageList[0]
+                : null;
+
+            const diffRam = selectedRam ? Number(selectedRam.diferencia_precio || 0) : 0;
+            const diffSto = selectedStorage ? Number(selectedStorage.diferencia_precio || 0) : 0;
+            const finalPrice = Math.max(0, +(Number(product.price) + diffRam + diffSto).toFixed(2));
+            const finalOldPrice = product.oldPrice ? Math.max(0, +(Number(product.oldPrice) + diffRam + diffSto).toFixed(2)) : 0;
+
+            document.getElementById("modalProductPrice").textContent = `$${finalPrice}`;
+            document.getElementById("modalOldPrice").textContent = finalOldPrice > 0 ? `$${finalOldPrice}` : '';
+
+            const discountVal = (finalOldPrice && finalOldPrice > finalPrice) ? +(finalOldPrice - finalPrice).toFixed(2) : 0;
+            document.getElementById("modalDiscountBadge").textContent = discountVal > 0 ? `AHORRAS $${discountVal}` : 'MEJOR PRECIO';
+
+            const ramDisplay = selectedRam ? selectedRam.etiqueta : product.ramText;
+            const storageDisplay = selectedStorage ? selectedStorage.etiqueta : product.storage;
+            const warrantyText = product.warranty || '2 Meses de Garantía';
+
+            document.getElementById("modalSpecsGrid").innerHTML = `
+                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">PROCESADOR</span><strong class="text-slate-100">${product.cpu}</strong></div>
+                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">MEMORIA RAM</span><strong class="text-slate-100">${ramDisplay}</strong></div>
+                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">ALMACENAMIENTO</span><strong class="text-slate-100">${storageDisplay}</strong></div>
+                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">GRÁFICOS / GPU</span><strong class="text-slate-100">${product.gpu}</strong></div>
+                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">PANTALLA</span><strong class="text-slate-100">${product.screen}</strong></div>
+                <div class="bg-emerald-950/40 p-2.5 rounded-lg border border-emerald-500/35"><span class="text-emerald-400 font-bold block text-[10px]">GARANTÍA INCLUIDA</span><strong class="text-emerald-200">🛡️ ${warrantyText}</strong></div>
+            `;
+
+            document.getElementById("modalWhatsappBtn").href = getWhatsAppCheckoutUrl(
+                product,
+                selectedRam,
+                selectedStorage,
+                finalPrice
+            );
+        }
+
         // Open detailed modal & update URL query parameter so the link is shareable
         function openProductModal(productId) {
             const product = productsDB.find(p => p.id === productId);
             if (!product) return;
 
-            const waUrl = getWhatsAppCheckoutUrl(product);
+            activeModalProduct = product;
 
             // Update URL bar without reloading page
             try {
@@ -1435,9 +1522,7 @@
             } catch (e) {}
 
             document.getElementById("modalConditionBadge").textContent = `Condición: ${product.condition}`;
-            const discountVal = (product.oldPrice && product.oldPrice > product.price) ? product.oldPrice - product.price : 0;
-            document.getElementById("modalDiscountBadge").textContent = discountVal > 0 ? `AHORRAS $${discountVal}` : 'MEJOR PRECIO';
-            
+
             // Build media list (images and videos)
             activeModalMediaList = [];
             if (product.images && product.images.length > 0) {
@@ -1451,8 +1536,6 @@
             setModalMedia(0);
 
             document.getElementById("modalProductTitle").textContent = product.name;
-            document.getElementById("modalProductPrice").textContent = `$${product.price}`;
-            document.getElementById("modalOldPrice").textContent = product.oldPrice ? `$${product.oldPrice}` : '';
 
             const warrantyText = product.warranty || '2 Meses de Garantía';
             const warrantyBadgeEl = document.getElementById("modalWarrantyBadge");
@@ -1463,6 +1546,46 @@
             const extraTextEl = document.getElementById("modalExtraText");
             if (extraTextEl) {
                 extraTextEl.textContent = product.extra || 'Equipo revisado y garantizado';
+            }
+
+            // Populate configurable RAM / Storage dropdowns if present
+            activeModalRamList = _normalizeVariantOptions(product.ramOptions, product.ramText, product.ram);
+            activeModalStorageList = _normalizeVariantOptions(product.storageOptions, product.storage, 512);
+
+            const cfgBox = document.getElementById("modalHardwareConfigBox");
+            const ramWrap = document.getElementById("modalRamSelectWrap");
+            const stoWrap = document.getElementById("modalStorageSelectWrap");
+            const ramSelect = document.getElementById("modalRamSelect");
+            const stoSelect = document.getElementById("modalStorageSelect");
+
+            if (activeModalRamList.length > 0 || activeModalStorageList.length > 0) {
+                cfgBox.classList.remove("hidden");
+                if (activeModalRamList.length > 0) {
+                    ramWrap.classList.remove("hidden");
+                    ramSelect.innerHTML = activeModalRamList.map(op => {
+                        const diff = Number(op.diferencia_precio || 0);
+                        const diffTxt = diff === 0 ? "Incluida ($0)" : (diff > 0 ? `+$${diff}` : `-$${Math.abs(diff)}`);
+                        return `<option value="${op.id_opcion}">${op.etiqueta} (${diffTxt})</option>`;
+                    }).join("");
+                } else {
+                    ramWrap.classList.add("hidden");
+                    ramSelect.innerHTML = "";
+                }
+                if (activeModalStorageList.length > 0) {
+                    stoWrap.classList.remove("hidden");
+                    stoSelect.innerHTML = activeModalStorageList.map(op => {
+                        const diff = Number(op.diferencia_precio || 0);
+                        const diffTxt = diff === 0 ? "Incluido ($0)" : (diff > 0 ? `+$${diff}` : `-$${Math.abs(diff)}`);
+                        return `<option value="${op.id_opcion}">${op.etiqueta} (${diffTxt})</option>`;
+                    }).join("");
+                } else {
+                    stoWrap.classList.add("hidden");
+                    stoSelect.innerHTML = "";
+                }
+            } else {
+                cfgBox.classList.add("hidden");
+                ramWrap.classList.add("hidden");
+                stoWrap.classList.add("hidden");
             }
 
             // Galería interactiva de miniaturas estilo Amazon / Mercado Libre
@@ -1506,16 +1629,7 @@
                 `<span class="text-xs font-bold bg-purple-500/15 border border-purple-400/30 text-purple-200 px-3 py-1 rounded-full">${catNames[c] || c}</span>`
             ).join("");
 
-            document.getElementById("modalSpecsGrid").innerHTML = `
-                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">PROCESADOR</span><strong class="text-slate-100">${product.cpu}</strong></div>
-                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">MEMORIA RAM</span><strong class="text-slate-100">${product.ramText}</strong></div>
-                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">ALMACENAMIENTO</span><strong class="text-slate-100">${product.storage}</strong></div>
-                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">GRÁFICOS / GPU</span><strong class="text-slate-100">${product.gpu}</strong></div>
-                <div class="bg-[#121024] p-2.5 rounded-lg border border-purple-500/20"><span class="text-slate-400 block text-[10px]">PANTALLA</span><strong class="text-slate-100">${product.screen}</strong></div>
-                <div class="bg-emerald-950/40 p-2.5 rounded-lg border border-emerald-500/35"><span class="text-emerald-400 font-bold block text-[10px]">GARANTÍA INCLUIDA</span><strong class="text-emerald-200">🛡️ ${warrantyText}</strong></div>
-            `;
-
-            document.getElementById("modalWhatsappBtn").href = waUrl;
+            updateModalConfiguredPrice();
 
             document.getElementById("productModal").classList.remove("hidden");
         }

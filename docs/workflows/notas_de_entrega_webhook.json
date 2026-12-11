@@ -21,7 +21,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Normalizador de datos: soporta payload directo desde el POS (JSON) o desde Telegram\nconst inputData = $input.item.json.body || $input.item.json;\n\nif (inputData.nombre_cliente) {\n  // 1. Limpiar cédula para evitar duplicar el 'V-' que ya tiene la plantilla de Google Docs\n  let cedulaLimpia = String(inputData.cedula_cliente || '').trim();\n  cedulaLimpia = cedulaLimpia.replace(/^[vV]-?/, '');\n\n  // 2. Limpiar precio: si viene con '.00', quitarlo para que encaje con ',00$' de la plantilla\n  let precioLimpio = String(inputData.precio || '').trim();\n  if (precioLimpio.includes('.')) {\n    const partes = precioLimpio.split('.');\n    if (partes[1] === '00' || partes[1] === '0') {\n      precioLimpio = partes[0];\n    }\n  }\n\n  // 3. Garantía\n  const meses = String(inputData.garantia_meses || 2);\n  const dias = String(inputData.garantia_dias || (parseInt(meses, 10) * 30));\n\n  return [{\n    json: {\n      nombre_cliente: inputData.nombre_cliente,\n      telefono_cliente: inputData.telefono_cliente,\n      cedula_cliente: cedulaLimpia,\n      ubicacion: inputData.ubicacion,\n      metodo_pago: inputData.metodo_pago,\n      correo: inputData.correo || 'ventas@zendroxtech.com',\n      precio: precioLimpio,\n      modelo: inputData.modelo,\n      numero_orden: inputData.numero_orden,\n      fecha_hoy: inputData.fecha_hoy,\n      meses: meses,\n      dias: dias\n    }\n  }];\n}\n\n// Fallback si por alguna razón viniera texto plano\nif (inputData.message && inputData.message.text) {\n  const lineas = inputData.message.text.split('\\n');\n  if (lineas.length >= 10) {\n    let cedulaLimpia = lineas[2].trim().replace(/^[vV]-?/, '');\n    let precioLimpio = lineas[6].trim();\n    if (precioLimpio.includes('.')) {\n      const partes = precioLimpio.split('.');\n      if (partes[1] === '00' || partes[1] === '0') precioLimpio = partes[0];\n    }\n    return [{\n      json: {\n        nombre_cliente: lineas[0],\n        telefono_cliente: lineas[1],\n        cedula_cliente: cedulaLimpia,\n        ubicacion: lineas[3],\n        metodo_pago: lineas[4],\n        correo: lineas[5],\n        precio: precioLimpio,\n        modelo: lineas[7],\n        numero_orden: lineas[8],\n        fecha_hoy: lineas[9],\n        meses: '2',\n        dias: '60'\n      }\n    }];\n  }\n}\n\nthrow new Error('Formato de datos de venta no válido.');"
+        "jsCode": "// Normalizador de datos: soporta payload directo desde el POS (JSON) o desde Telegram\nconst inputData = $input.item.json.body || $input.item.json;\n\nif (inputData.nombre_cliente) {\n  // 1. Limpiar cédula/RIF para evitar duplicar prefijos (V-, E-, J-, G-, P-) en Google Docs\n  const cedulaRaw = String(inputData.cedula_cliente || '').trim().toUpperCase();\n  const cedulaLimpia = cedulaRaw.replace(/^[VEJGP]-?/i, '');\n\n  // 2. Precio: exacto con 2 decimales para Telegram y sin .00 para encajar con ',00$' de Google Docs\n  const precioNum = Number(String(inputData.precio || '0').replace(/[^0-9.]/g, '')) || 0;\n  const precioDisplay = precioNum.toFixed(2);\n  let precioDoc = precioDisplay;\n  if (precioDoc.endsWith('.00')) {\n    precioDoc = precioDoc.slice(0, -3);\n  }\n\n  // 3. Garantía\n  const meses = String(inputData.garantia_meses || 2);\n  const dias = String(inputData.garantia_dias || (parseInt(meses, 10) * 30));\n\n  return [{\n    json: {\n      nombre_cliente: inputData.nombre_cliente,\n      telefono_cliente: inputData.telefono_cliente,\n      cedula_cliente: cedulaLimpia,\n      cedula_completa: cedulaRaw,\n      ubicacion: inputData.ubicacion,\n      metodo_pago: inputData.metodo_pago,\n      correo: inputData.correo || 'ventas@zendroxtech.com',\n      precio: precioDoc,\n      precio_display: precioDisplay,\n      modelo: inputData.modelo,\n      numero_orden: inputData.numero_orden,\n      fecha_hoy: inputData.fecha_hoy,\n      meses: meses,\n      dias: dias,\n      serial_fabricante: inputData.serial_fabricante || 'N/A',\n      ram: inputData.ram || '',\n      almacenamiento: inputData.almacenamiento || '',\n      ajuste_hardware: inputData.ajuste_hardware || 'Sin modificaciones adicionales'\n    }\n  }];\n}\n\n// Fallback texto plano\nif (inputData.message && inputData.message.text) {\n  const lineas = inputData.message.text.split('\\n');\n  if (lineas.length >= 10) {\n    const cedulaRaw = lineas[2].trim().toUpperCase();\n    const cedulaLimpia = cedulaRaw.replace(/^[VEJGP]-?/i, '');\n    const precioNum = Number(lineas[6].trim()) || 0;\n    const precioDisplay = precioNum.toFixed(2);\n    const precioDoc = precioDisplay.endsWith('.00') ? precioDisplay.slice(0, -3) : precioDisplay;\n    return [{\n      json: {\n        nombre_cliente: lineas[0],\n        telefono_cliente: lineas[1],\n        cedula_cliente: cedulaLimpia,\n        cedula_completa: cedulaRaw,\n        ubicacion: lineas[3],\n        metodo_pago: lineas[4],\n        correo: lineas[5],\n        precio: precioDoc,\n        precio_display: precioDisplay,\n        modelo: lineas[7],\n        numero_orden: lineas[8],\n        fecha_hoy: lineas[9],\n        meses: '2',\n        dias: '60',\n        serial_fabricante: 'N/A',\n        ram: '',\n        almacenamiento: '',\n        ajuste_hardware: 'Sin modificaciones adicionales'\n      }\n    }];\n  }\n}\n\nthrow new Error('Formato de datos de venta no válido.');"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -36,7 +36,7 @@
       "parameters": {
         "operation": "sendMessage",
         "chatId": "1473006394",
-        "text": "=🛍️ *¡NUEVA VENTA CONFIRMADA EN POS!* 🚀\n\n📋 *Orden:* `{{ $json.numero_orden }}`\n👤 *Cliente:* {{ $json.nombre_cliente }}\n🪪 *Cédula:* V-{{ $json.cedula_cliente }}\n📞 *Teléfono:* {{ $json.telefono_cliente }}\n📍 *Ubicación:* {{ $json.ubicacion }}\n💻 *Equipo:* {{ $json.modelo }}\n💵 *Monto Total:* ${{ $json.precio }}.00\n💳 *Método de Pago:* {{ $json.metodo_pago }}\n🛡️ *Garantía:* {{ $json.meses }} meses ({{ $json.dias }} días)\n📅 *Fecha:* {{ $json.fecha_hoy }}\n\n✅ _Inventario actualizado y Libro Diario registrado con éxito._",
+        "text": "=🛍️ *¡NUEVA VENTA CONFIRMADA EN POS!* 🚀\n\n📋 *Orden:* `{{ $json.numero_orden }}`\n👤 *Cliente:* {{ $json.nombre_cliente }}\n🪪 *Cédula:* {{ $json.cedula_completa }}\n📞 *Teléfono:* {{ $json.telefono_cliente }}\n📍 *Ubicación:* {{ $json.ubicacion }}\n💻 *Equipo:* {{ $json.modelo }}\n🔑 *Serial:* {{ $json.serial_fabricante }}\n💵 *Monto Total:* ${{ $json.precio_display }}\n💳 *Método de Pago:* {{ $json.metodo_pago }}\n🛡️ *Garantía:* {{ $json.meses }} meses ({{ $json.dias }} días)\n📅 *Fecha:* {{ $json.fecha_hoy }}\n\n✅ _Inventario actualizado y Libro Diario registrado con éxito._",
         "additionalFields": {
           "parse_mode": "Markdown"
         }
@@ -45,7 +45,7 @@
       "typeVersion": 1.2,
       "position": [
         280,
-        600
+        620
       ],
       "id": "telegram-notif-pos",
       "name": "Notificación Telegram POS",
@@ -153,6 +153,26 @@
               "action": "replaceAll",
               "text": "{{dias}}",
               "replaceText": "={{ $('Code in JavaScript').item.json.dias }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{serial_fabricante}}",
+              "replaceText": "={{ $('Code in JavaScript').item.json.serial_fabricante }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{ram}}",
+              "replaceText": "={{ $('Code in JavaScript').item.json.ram }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{almacenamiento}}",
+              "replaceText": "={{ $('Code in JavaScript').item.json.almacenamiento }}"
+            },
+            {
+              "action": "replaceAll",
+              "text": "{{ajuste_hardware}}",
+              "replaceText": "={{ $('Code in JavaScript').item.json.ajuste_hardware }}"
             }
           ]
         }
@@ -207,23 +227,67 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ Boolean($binary && $binary.data) }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        760,
+        448
+      ],
+      "id": "check-pdf-nota-generado",
+      "name": "¿PDF Generado?"
+    },
+    {
+      "parameters": {
         "operation": "sendDocument",
         "chatId": "1473006394",
         "binaryData": true,
         "additionalFields": {
           "fileName": "=nota de entrega {{ $('Code in JavaScript').item.json.nombre_cliente }} {{ $('Code in JavaScript').item.json.numero_orden }}.pdf",
-          "caption": "=🧾 *Nota de Entrega #{{ $('Code in JavaScript').item.json.numero_orden }}*\n👤 *Cliente:* {{ $('Code in JavaScript').item.json.nombre_cliente }}\n💻 *Equipo:* {{ $('Code in JavaScript').item.json.modelo }}\n💵 *Monto:* ${{ $('Code in JavaScript').item.json.precio }}.00\n💳 *Método de Pago:* {{ $('Code in JavaScript').item.json.metodo_pago }}\n🛡️ *Garantía:* {{ $('Code in JavaScript').item.json.meses }} meses\n📅 *Fecha:* {{ $('Code in JavaScript').item.json.fecha_hoy }}"
+          "caption": "=🧾 *Nota de Entrega #{{ $('Code in JavaScript').item.json.numero_orden }}*\n👤 *Cliente:* {{ $('Code in JavaScript').item.json.nombre_cliente }}\n💻 *Equipo:* {{ $('Code in JavaScript').item.json.modelo }}\n💵 *Monto:* ${{ $('Code in JavaScript').item.json.precio_display }}\n💳 *Método de Pago:* {{ $('Code in JavaScript').item.json.metodo_pago }}\n🛡️ *Garantía:* {{ $('Code in JavaScript').item.json.meses }} meses\n📅 *Fecha:* {{ $('Code in JavaScript').item.json.fecha_hoy }}"
         }
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        760,
-        448
+        940,
+        360
       ],
       "id": "968fba57-148d-473e-9fb9-d5f6ed084b3c",
       "name": "Send a document",
       "continueOnFail": true,
+      "credentials": {
+        "telegramApi": {
+          "id": "notasEntregaBotCred",
+          "name": "Bot Notas de Entrega"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "1473006394",
+        "text": "=⚠️ *ALERTA PDF NOTA DE ENTREGA*\n\nLa orden `{{ $('Code in JavaScript').item.json.numero_orden }}` ({{ $('Code in JavaScript').item.json.nombre_cliente }}) fue guardada en BD, *pero falló la generación del PDF en Google Docs/Drive*.\n\nRevisa que el Document ID en el nodo *Copy file* exista y tenga permisos activos.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        940,
+        540
+      ],
+      "id": "telegram-error-pdf-nota",
+      "name": "Alerta Error PDF Telegram",
       "credentials": {
         "telegramApi": {
           "id": "notasEntregaBotCred",
@@ -287,7 +351,25 @@
       "main": [
         [
           {
+            "node": "¿PDF Generado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿PDF Generado?": {
+      "main": [
+        [
+          {
             "node": "Send a document",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alerta Error PDF Telegram",
             "type": "main",
             "index": 0
           }

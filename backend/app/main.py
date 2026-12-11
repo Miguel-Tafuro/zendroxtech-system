@@ -1,7 +1,7 @@
 import os
 import uuid
 import shutil
-from datetime import datetime
+from datetime import datetime, date
 from typing import Optional, List
 
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Query, Body, status
@@ -38,6 +38,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads/laptops", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "http://n8n:5678/webhook/notas-entrega")
+N8N_CONTRATO_WEBHOOK_URL = os.getenv("N8N_CONTRATO_WEBHOOK_URL", "http://n8n:5678/webhook/contratos-financiamiento")
 
 CATEGORIA_ALIASES = {
     "arquitectura": "diseno_arquitectura",
@@ -57,6 +58,155 @@ def normalizar_categorias(categorias_raw: Optional[str]) -> List[str]:
         if slug not in vistas:
             vistas.append(slug)
     return vistas
+
+
+def reemplazar_opciones_hardware(db: Session, equipo: models.Equipo, opciones: List[schemas.OpcionHardwareItem]):
+    """Reemplaza las opciones configurables de RAM y Almacenamiento para un equipo."""
+    db.query(models.EquipoOpcionHardware).filter_by(id_equipo=equipo.id_equipo).delete()
+    for op in opciones:
+        tipo_norm = (op.tipo or "").strip().lower()
+        if tipo_norm not in ("ram", "almacenamiento"):
+            raise HTTPException(status_code=400, detail=f"Tipo de opción inválido: {op.tipo}. Use 'ram' o 'almacenamiento'.")
+        if int(op.capacidad_gb) <= 0:
+            raise HTTPException(status_code=400, detail="La capacidad en GB de la opción debe ser mayor a cero.")
+        etiqueta_limpia = (op.etiqueta or "").strip()
+        if not etiqueta_limpia:
+            raise HTTPException(status_code=400, detail="La etiqueta de la opción de hardware es obligatoria.")
+        db.add(models.EquipoOpcionHardware(
+            id_equipo=equipo.id_equipo,
+            tipo=tipo_norm,
+            capacidad_gb=int(op.capacidad_gb),
+            etiqueta=etiqueta_limpia,
+            diferencia_precio=round(float(op.diferencia_precio or 0.0), 2),
+            es_base=bool(op.es_base)
+        ))
+
+
+def calcular_division_proporcional(
+    monto_pago: float,
+    precio_total_contrato: float,
+    costo_equipo: float,
+    capital_ya_recuperado: float,
+    es_liquidacion_final: bool = False
+):
+    """
+    Divide cada abono de financiamiento proporcionalmente en Capital y Ganancia según
+    la relación costo_equipo / precio_total_contrato, cerrando al centavo en el pago final.
+    """
+    monto = round(float(monto_pago), 2)
+    if monto <= 0:
+        return 0.0, 0.0
+    costo_total = round(float(costo_equipo), 2)
+    precio_total = round(float(precio_total_contrato), 2)
+    cap_restante = max(0.0, round(costo_total - float(capital_ya_recuperado), 2))
+
+    if es_liquidacion_final:
+        imp_cap = min(monto, cap_restante)
+        imp_gan = round(monto - imp_cap, 2)
+        return imp_cap, imp_gan
+
+    if precio_total <= 0 or costo_total <= 0:
+        return 0.0, monto
+
+    ratio_cap = min(1.0, costo_total / precio_total)
+    imp_cap = round(monto * ratio_cap, 2)
+    if imp_cap > cap_restante:
+        imp_cap = cap_restante
+    imp_gan = round(monto - imp_cap, 2)
+    return imp_cap, imp_gan
+
+
+def _formatear_nombre_equipo_n8n(equipo: models.Equipo, ajuste_hardware: Optional[str] = None) -> str:
+    modelo_nombre = equipo.modelo.nombre_modelo if equipo.modelo else "Laptop"
+    marca_nombre = equipo.modelo.linea.marca.nombre_marca if (equipo.modelo and equipo.modelo.linea and equipo.modelo.linea.marca) else ""
+    base = f"{marca_nombre} {modelo_nombre} (SKU: {equipo.codigo_interno})".strip()
+    if ajuste_hardware and ajuste_hardware.strip():
+        return f"{base} [{ajuste_hardware.strip()}]"
+    return base
+
+
+def construir_payload_n8n_venta(venta: models.Venta, equipo: models.Equipo, cliente: models.Cliente) -> dict:
+    meses_garantia = int(equipo.garantia_meses) if equipo.garantia_meses else 2
+    dias_garantia = meses_garantia * 30
+    precio_venta = round(float(venta.precio_venta), 2)
+    fecha_ref = venta.fecha_venta if venta.fecha_venta else datetime.now()
+    return {
+        "nombre_cliente": cliente.nombre_completo,
+        "telefono_cliente": cliente.telefono,
+        "cedula_cliente": cliente.cedula_rif,
+        "ubicacion": cliente.ubicacion,
+        "metodo_pago": venta.metodo_pago_nombre,
+        "correo": cliente.correo or "ventas@zendroxtech.com",
+        "precio": f"{precio_venta:.2f}",
+        "modelo": _formatear_nombre_equipo_n8n(equipo, venta.ajuste_hardware_nota),
+        "numero_orden": venta.numero_orden,
+        "fecha_hoy": fecha_ref.strftime("%d/%m/%Y"),
+        "garantia_meses": str(meses_garantia),
+        "garantia_dias": str(dias_garantia),
+        "serial_fabricante": equipo.serial_fabricante or "N/A",
+        "ram": equipo.ram_detalles or f"{equipo.ram_gb} GB RAM",
+        "almacenamiento": equipo.almacenamiento_detalles or f"{equipo.almacenamiento_gb} GB SSD",
+        "ajuste_hardware": venta.ajuste_hardware_nota or ""
+    }
+
+
+def construir_payload_n8n_contrato(
+    contrato: models.ContratoFinanciamiento,
+    venta: models.Venta,
+    equipo: models.Equipo,
+    cliente: models.Cliente
+) -> dict:
+    meses_garantia = int(equipo.garantia_meses) if equipo.garantia_meses else 2
+    dias_garantia = meses_garantia * 30
+    fecha_ref = contrato.fecha_creacion if contrato.fecha_creacion else datetime.now()
+    cuotas_ord = sorted(list(contrato.cuotas or []), key=lambda c: c.numero_cuota)
+    cuotas_texto = " | ".join(
+        f"Cuota {c.numero_cuota}: ${float(c.monto_esperado):.2f} ({c.fecha_vencimiento.strftime('%d/%m/%Y')})"
+        for c in cuotas_ord
+    )
+    return {
+        "numero_contrato": contrato.numero_contrato,
+        "numero_orden": venta.numero_orden,
+        "nombre_cliente": cliente.nombre_completo,
+        "cedula_cliente": cliente.cedula_rif,
+        "telefono_cliente": cliente.telefono,
+        "correo": cliente.correo or "ventas@zendroxtech.com",
+        "ubicacion": cliente.ubicacion,
+        "equipo": _formatear_nombre_equipo_n8n(equipo, venta.ajuste_hardware_nota),
+        "serial_fabricante": equipo.serial_fabricante or "N/A",
+        "ram": equipo.ram_detalles or f"{equipo.ram_gb} GB RAM",
+        "almacenamiento": equipo.almacenamiento_detalles or f"{equipo.almacenamiento_gb} GB SSD",
+        "ajuste_hardware": venta.ajuste_hardware_nota or "",
+        "precio_total": f"{float(contrato.monto_total):.2f}",
+        "monto_inicial": f"{float(contrato.monto_inicial):.2f}",
+        "saldo_financiado": f"{float(contrato.monto_total) - float(contrato.monto_inicial):.2f}",
+        "cantidad_cuotas": str(len(cuotas_ord)),
+        "cronograma_cuotas": cuotas_texto,
+        "cuotas_detalle": [
+            {
+                "numero_cuota": c.numero_cuota,
+                "monto_esperado": float(c.monto_esperado),
+                "fecha_vencimiento": c.fecha_vencimiento.isoformat(),
+                "estado": c.estado
+            }
+            for c in cuotas_ord
+        ],
+        "metodo_pago": venta.metodo_pago_nombre,
+        "fecha_hoy": fecha_ref.strftime("%d/%m/%Y"),
+        "garantia_meses": str(meses_garantia),
+        "garantia_dias": str(dias_garantia)
+    }
+
+
+async def enviar_webhook_n8n(url: str, payload: dict):
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post(url, json=payload)
+            if resp.status_code in [200, 201]:
+                return True, None
+            return False, f"n8n respondió con código {resp.status_code}: {resp.text[:200]}"
+    except Exception as e:
+        return False, f"No se pudo conectar a n8n ({url}): {str(e)}"
 
 # =============================================================================
 # INICIALIZADOR DE CUENTAS POR DEFECTO
@@ -110,6 +260,7 @@ def get_catalogo_publico_laptops(db: Session = Depends(get_db)):
             joinedload(models.Equipo.pantalla).joinedload(models.Pantalla.hzs),
             joinedload(models.Equipo.pantalla).joinedload(models.Pantalla.tipo_pantalla),
             joinedload(models.Equipo.multimedia),
+            joinedload(models.Equipo.opciones_hardware),
             joinedload(models.Equipo.modelo).joinedload(models.Modelo.multimedia)
         )
         .filter(
@@ -152,6 +303,32 @@ def get_catalogo_publico_laptops(db: Session = Depends(get_db)):
             "Caja y cargador original" if eq.caja else ("Cargador original incluido" if eq.cargador else "Equipo revisado y garantizado")
         )
         meses_garantia_eq = int(eq.garantia_meses) if eq.garantia_meses else 2
+        opciones_ord = sorted(
+            list(eq.opciones_hardware or []),
+            key=lambda op: (not bool(op.es_base), int(op.capacidad_gb), float(op.diferencia_precio))
+        )
+        ram_opts = [
+            schemas.OpcionHardwareResponse(
+                id_opcion=op.id_opcion,
+                tipo=op.tipo,
+                capacidad_gb=op.capacidad_gb,
+                etiqueta=op.etiqueta,
+                diferencia_precio=float(op.diferencia_precio),
+                es_base=op.es_base
+            )
+            for op in opciones_ord if op.tipo == "ram"
+        ]
+        storage_opts = [
+            schemas.OpcionHardwareResponse(
+                id_opcion=op.id_opcion,
+                tipo=op.tipo,
+                capacidad_gb=op.capacidad_gb,
+                etiqueta=op.etiqueta,
+                diferencia_precio=float(op.diferencia_precio),
+                es_base=op.es_base
+            )
+            for op in opciones_ord if op.tipo == "almacenamiento"
+        ]
 
         catalogo.append(schemas.PublicLaptopCatalogSchema(
             id=eq.codigo_interno.lower().replace(" ", "-"),
@@ -176,7 +353,9 @@ def get_catalogo_publico_laptops(db: Session = Depends(get_db)):
             badge="",
             image=foto_principal,
             images=fotos,
-            status=eq.estado
+            status=eq.estado,
+            ramOptions=ram_opts,
+            storageOptions=storage_opts
         ))
 
     return catalogo
@@ -395,7 +574,8 @@ def get_admin_laptops(
             joinedload(models.Equipo.pantalla).joinedload(models.Pantalla.pulgada),
             joinedload(models.Equipo.pantalla).joinedload(models.Pantalla.hzs),
             joinedload(models.Equipo.pantalla).joinedload(models.Pantalla.tipo_pantalla),
-            joinedload(models.Equipo.multimedia)
+            joinedload(models.Equipo.multimedia),
+            joinedload(models.Equipo.opciones_hardware)
         )
     )
     if estado:
@@ -467,6 +647,20 @@ def get_admin_laptops(
             "publicado_tienda": eq.publicado_tienda,
             "origen_registro": eq.origen_registro,
             "pagos_compra": pagos_por_equipo.get(eq.id_equipo, []),
+            "opciones_hardware": [
+                {
+                    "id_opcion": op.id_opcion,
+                    "tipo": op.tipo,
+                    "capacidad_gb": op.capacidad_gb,
+                    "etiqueta": op.etiqueta,
+                    "diferencia_precio": float(op.diferencia_precio),
+                    "es_base": op.es_base
+                }
+                for op in sorted(
+                    list(eq.opciones_hardware or []),
+                    key=lambda o: (o.tipo, not bool(o.es_base), int(o.capacidad_gb))
+                )
+            ],
             "categorias": ",".join(normalizar_categorias(eq.categorias)) if eq.categorias else eq.categorias,
             "ideal_software": eq.ideal_software,
             "fecha_ingreso": eq.fecha_ingreso,
@@ -552,6 +746,9 @@ def crear_equipo(datos: schemas.EquipoCreate, db: Session = Depends(get_db)):
         )
         db.add(nuevo_equipo)
         db.flush()
+
+        if datos.opciones_hardware:
+            reemplazar_opciones_hardware(db, nuevo_equipo, datos.opciones_hardware)
 
         if origen == "compra_tesoreria":
             for p in datos.pagos_compra:
@@ -700,6 +897,9 @@ def actualizar_equipo(
             if field == "categorias":
                 val = ",".join(normalizar_categorias(val))
             setattr(equipo, field, val)
+
+    if datos.opciones_hardware is not None:
+        reemplazar_opciones_hardware(db, equipo, datos.opciones_hardware)
 
     db.commit()
     db.refresh(equipo)
@@ -993,37 +1193,39 @@ async def registrar_venta_y_disparar_n8n(
     db: Session = Depends(get_db)
 ):
     """
-    Ejecuta la transacción atómica de venta:
-    1. Bloqueo FOR UPDATE de la laptop y cambio a 'vendido'.
-    2. Creación / actualización de cliente.
-    3. Asiento en el Libro Diario separando Capital de Trabajo (costo) y Ganancia Líquida (utilidad).
-    4. Aumento del saldo en la cuenta receptora seleccionada.
-    5. Disparo del Webhook hacia n8n con los 10 campos requeridos para la nota de entrega.
+    Ejecuta la transacción atómica de venta (Contado o Financiamiento por Cuotas):
+    1. Bloqueo FOR UPDATE de la laptop (pasa a 'vendido' o 'financiado').
+    2. Soporte de ajuste de RAM/SSD en venta, Trade-In y contrato con cuotas flexibles.
+    3. Asiento contable en Libro Diario (100% en contado o división proporcional en financiamiento).
+    4. Disparo asíncrono hacia n8n (Nota de Entrega o Contrato de Financiamiento).
     """
-    # 1. Bloqueo de fila
+    tipo_venta = (datos.tipo_venta or "contado").strip().lower()
+    if tipo_venta not in ("contado", "financiamiento"):
+        raise HTTPException(status_code=400, detail=f"Tipo de venta no válido: {tipo_venta}")
+
+    # 1. Bloqueo de fila del equipo
     equipo = db.query(models.Equipo).filter_by(id_equipo=datos.id_equipo).with_for_update().first()
     if not equipo:
         raise HTTPException(status_code=404, detail="El equipo solicitado no existe.")
     if equipo.estado != "disponible":
         raise HTTPException(status_code=400, detail=f"El equipo {equipo.codigo_interno} ya no está disponible (Estado actual: {equipo.estado}).")
 
-    # 3. Cálculos financieros y soporte Trade-In
-    precio_venta = round(float(equipo.precio_venta), 2)
+    # 2. Cálculos financieros, ajuste de hardware y Trade-In
+    precio_base = round(float(equipo.precio_venta), 2)
+    if datos.precio_venta_final is not None:
+        precio_venta = round(float(datos.precio_venta_final), 2)
+    else:
+        precio_venta = round(precio_base + float(datos.ajuste_precio_venta or 0.0), 2)
+
+    if precio_venta <= 0:
+        raise HTTPException(status_code=400, detail="El precio final de la operación debe ser mayor a $0.")
+
     costo_equipo = round(float(equipo.precio_compra), 2)
     ganancia_neta = round(precio_venta - costo_equipo, 2)
     monto_trade_in = round(float(datos.monto_trade_in or 0.0), 2)
 
     if monto_trade_in < 0 or monto_trade_in > precio_venta:
-        raise HTTPException(status_code=400, detail="El monto de trade-in debe estar entre $0 y el precio de venta.")
-
-    monto_liquido = round(precio_venta - monto_trade_in, 2)
-    cuenta = None
-    if monto_liquido > 0:
-        if not datos.id_cuenta_destino:
-            raise HTTPException(status_code=400, detail="Debe seleccionar la cuenta receptora de fondos.")
-        cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_destino).with_for_update().first()
-        if not cuenta:
-            raise HTTPException(status_code=404, detail="La cuenta receptora de fondos no existe.")
+        raise HTTPException(status_code=400, detail="El monto de trade-in debe estar entre $0 y el precio total.")
 
     if datos.id_equipo_trade_in:
         if datos.id_equipo_trade_in == equipo.id_equipo:
@@ -1032,7 +1234,40 @@ async def registrar_venta_y_disparar_n8n(
         if not eq_ti:
             raise HTTPException(status_code=404, detail="El equipo indicado como trade-in no existe en inventario.")
 
-    # 2. Cliente (buscar o crear)
+    if tipo_venta == "financiamiento":
+        if not datos.cuotas or len(datos.cuotas) == 0:
+            raise HTTPException(status_code=400, detail="Un contrato de financiamiento debe incluir al menos una cuota.")
+        monto_inicial = round(float(datos.monto_inicial or 0.0), 2)
+        if monto_inicial < 0 or monto_inicial > precio_venta:
+            raise HTTPException(status_code=400, detail="El pago inicial debe estar entre $0 y el monto total del contrato.")
+        if monto_trade_in > monto_inicial:
+            raise HTTPException(status_code=400, detail="El monto reconocido por Trade-In no puede exceder el pago inicial del contrato.")
+        suma_cuotas = 0.0
+        for c in datos.cuotas:
+            mc = round(float(c.monto_esperado), 2)
+            if mc <= 0:
+                raise HTTPException(status_code=400, detail=f"La cuota #{c.numero_cuota} debe ser mayor a $0.")
+            suma_cuotas += mc
+        suma_cuotas = round(suma_cuotas, 2)
+        if abs((monto_inicial + suma_cuotas) - precio_venta) > 0.05:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Inicial (${monto_inicial:.2f}) + Cuotas (${suma_cuotas:.2f}) = ${(monto_inicial + suma_cuotas):.2f} debe coincidir con el precio total (${precio_venta:.2f})."
+            )
+        monto_liquido = round(monto_inicial - monto_trade_in, 2)
+    else:
+        monto_inicial = precio_venta
+        monto_liquido = round(precio_venta - monto_trade_in, 2)
+
+    cuenta = None
+    if monto_liquido > 0:
+        if not datos.id_cuenta_destino:
+            raise HTTPException(status_code=400, detail="Debe seleccionar la cuenta receptora de fondos.")
+        cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_destino).with_for_update().first()
+        if not cuenta:
+            raise HTTPException(status_code=404, detail="La cuenta receptora de fondos no existe.")
+
+    # 3. Cliente (buscar o crear)
     cliente = db.query(models.Cliente).filter_by(cedula_rif=datos.cedula_cliente.strip().upper()).first()
     if not cliente:
         cliente = models.Cliente(
@@ -1051,18 +1286,41 @@ async def registrar_venta_y_disparar_n8n(
         if datos.correo_cliente:
             cliente.correo = datos.correo_cliente.strip()
 
-    numero_orden = f"ZT-ORD-{int(datetime.now().timestamp())}"
+    numero_orden = f"ZT-ORD-{int(datetime.now().timestamp())}-{uuid.uuid4().hex[:4].upper()}"
 
-    # 4. Asiento Contable (Doble Impacto: Retorno de Capital + Ganancia Realizada)
+    if monto_trade_in > 0 and monto_liquido > 0:
+        metodo_desc = f"{datos.metodo_pago_nombre} + Trade-In"
+    elif monto_trade_in > 0 and monto_liquido == 0:
+        metodo_desc = "Trade-In 100%"
+    elif tipo_venta == "financiamiento" and monto_inicial == 0:
+        metodo_desc = "Financiamiento ($0 inicial)"
+    else:
+        metodo_desc = datos.metodo_pago_nombre
+
+    # 4. Asiento Contable Inicial (Contado = 100%, Financiamiento = Inicial proporcional)
+    if tipo_venta == "contado":
+        imp_cap_ini = costo_equipo
+        imp_gan_ini = ganancia_neta
+        monto_asiento_ini = precio_venta
+        concepto_asiento = f"Venta laptop {equipo.codigo_interno} a {cliente.nombre_completo} ({numero_orden})"
+    else:
+        es_liq_total = round(precio_venta - monto_inicial, 2) <= 0.01
+        imp_cap_ini, imp_gan_ini = calcular_division_proporcional(
+            monto_inicial, precio_venta, costo_equipo, 0.0, es_liquidacion_final=es_liq_total
+        )
+        monto_asiento_ini = monto_inicial
+        concepto_asiento = f"Inicial contrato {equipo.codigo_interno} - {cliente.nombre_completo} ({numero_orden})"
+
     asiento = models.TransaccionLibroDiario(
         tipo_movimiento="venta_equipo",
         id_cuenta_destino=cuenta.id_cuenta if cuenta else None,
         id_equipo=equipo.id_equipo,
-        monto_total=precio_venta,
-        impacto_capital=costo_equipo,
-        impacto_ganancia=ganancia_neta,
-        concepto=f"Venta laptop {equipo.codigo_interno} a {cliente.nombre_completo} ({numero_orden})",
-        referencia_pago=datos.referencia_comprobante
+        monto_total=monto_asiento_ini,
+        impacto_capital=imp_cap_ini,
+        impacto_ganancia=imp_gan_ini,
+        concepto=concepto_asiento,
+        referencia_pago=datos.referencia_comprobante,
+        notas=datos.ajuste_hardware_nota
     )
     db.add(asiento)
     db.flush()
@@ -1070,28 +1328,27 @@ async def registrar_venta_y_disparar_n8n(
     if cuenta and monto_liquido > 0:
         cuenta.saldo_actual = round(float(cuenta.saldo_actual) + monto_liquido, 2)
 
-    # 5. Marcar equipo como vendido
-    equipo.estado = "vendido"
+    # 5. Estado del equipo
+    if tipo_venta == "contado":
+        equipo.estado = "vendido"
+    else:
+        saldo_rest = round(precio_venta - monto_inicial, 2)
+        equipo.estado = "vendido" if saldo_rest <= 0.01 else "financiado"
     equipo.fecha_venta = func.now()
 
     # 6. Registrar Venta
-    metodo_desc = datos.metodo_pago_nombre
-    if monto_trade_in > 0 and monto_liquido > 0:
-        metodo_desc = f"{datos.metodo_pago_nombre} + Trade-In"
-    elif monto_trade_in > 0 and monto_liquido == 0:
-        metodo_desc = "Trade-In 100%"
-
     nueva_venta = models.Venta(
         numero_orden=numero_orden,
         id_cliente=cliente.id_cliente,
         id_equipo=equipo.id_equipo,
-        tipo_venta="contado",
+        tipo_venta=tipo_venta,
         precio_venta=precio_venta,
         costo_equipo=costo_equipo,
         ganancia_neta=ganancia_neta,
         id_cuenta_destino=cuenta.id_cuenta if cuenta else None,
         metodo_pago_nombre=metodo_desc,
         referencia_comprobante=datos.referencia_comprobante,
+        ajuste_hardware_nota=datos.ajuste_hardware_nota,
         monto_trade_in=monto_trade_in,
         id_equipo_trade_in=datos.id_equipo_trade_in,
         id_transaccion_contable=asiento.id_transaccion,
@@ -1113,68 +1370,402 @@ async def registrar_venta_y_disparar_n8n(
         )
         db.add(asiento_ti)
 
+    # 7. Si es financiamiento, crear Contrato y Cuotas
+    nuevo_contrato = None
+    if tipo_venta == "financiamiento":
+        saldo_pend = max(0.0, round(precio_venta - monto_inicial, 2))
+        numero_contrato = f"ZT-CTO-{int(datetime.now().timestamp())}-{uuid.uuid4().hex[:4].upper()}"
+        nuevo_contrato = models.ContratoFinanciamiento(
+            id_venta=nueva_venta.id_venta,
+            numero_contrato=numero_contrato,
+            monto_total=precio_venta,
+            monto_inicial=monto_inicial,
+            saldo_pendiente=saldo_pend,
+            capital_recuperado=imp_cap_ini,
+            estado_contrato="pagado" if saldo_pend <= 0.01 else "activo",
+            notas=datos.notas_contrato
+        )
+        db.add(nuevo_contrato)
+        db.flush()
+
+        for c in sorted(datos.cuotas, key=lambda x: x.numero_cuota):
+            db.add(models.CuotaFinanciamiento(
+                id_contrato=nuevo_contrato.id_contrato,
+                numero_cuota=int(c.numero_cuota),
+                monto_esperado=round(float(c.monto_esperado), 2),
+                fecha_vencimiento=c.fecha_vencimiento,
+                estado="pendiente"
+            ))
+
     db.commit()
     db.refresh(nueva_venta)
+    if nuevo_contrato:
+        db.refresh(nuevo_contrato)
 
-    # 7. Disparo inmediato a n8n
-    # Cargar detalles del modelo para la nota de entrega
-    modelo_nombre = equipo.modelo.nombre_modelo if equipo.modelo else "Laptop"
-    marca_nombre = equipo.modelo.linea.marca.nombre_marca if (equipo.modelo and equipo.modelo.linea and equipo.modelo.linea.marca) else ""
-    nombre_producto = f"{marca_nombre} {modelo_nombre} (SKU: {equipo.codigo_interno})"
+    # 8. Disparo inmediato a n8n (Nota de Entrega y/o Contrato de Financiamiento)
+    payload_nota = construir_payload_n8n_venta(nueva_venta, equipo, cliente)
+    n8n_enviado, n8n_error = await enviar_webhook_n8n(N8N_WEBHOOK_URL, payload_nota)
+    if n8n_enviado:
+        nueva_venta.n8n_procesado = True
+        nueva_venta.n8n_fecha_envio = func.now()
 
-    meses_garantia = int(equipo.garantia_meses) if equipo.garantia_meses else 2
-    dias_garantia = meses_garantia * 30
+    contrato_enviado = False
+    contrato_error = None
+    if nuevo_contrato:
+        payload_cto = construir_payload_n8n_contrato(nuevo_contrato, nueva_venta, equipo, cliente)
+        contrato_enviado, contrato_error = await enviar_webhook_n8n(N8N_CONTRATO_WEBHOOK_URL, payload_cto)
+        if contrato_enviado:
+            nuevo_contrato.n8n_procesado = True
+            nuevo_contrato.n8n_fecha_envio = func.now()
 
-    payload_n8n = {
-        "nombre_cliente": cliente.nombre_completo,
-        "telefono_cliente": cliente.telefono,
-        "cedula_cliente": cliente.cedula_rif,
-        "ubicacion": cliente.ubicacion,
-        "metodo_pago": datos.metodo_pago_nombre,
-        "correo": cliente.correo or "ventas@zendroxtech.com",
-        "precio": f"{precio_venta:.2f}",
-        "modelo": nombre_producto,
-        "numero_orden": numero_orden,
-        "fecha_hoy": datetime.now().strftime("%d/%m/%Y"),
-        "garantia_meses": str(meses_garantia),
-        "garantia_dias": str(dias_garantia)
-    }
-
-    n8n_enviado = False
-    n8n_error = None
-    try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.post(N8N_WEBHOOK_URL, json=payload_n8n)
-            if resp.status_code in [200, 201]:
-                n8n_enviado = True
-                nueva_venta.n8n_procesado = True
-                nueva_venta.n8n_fecha_envio = func.now()
-                db.commit()
-            else:
-                n8n_error = f"n8n respondió con código {resp.status_code}: {resp.text[:200]}"
-    except Exception as e:
-        n8n_error = f"No se pudo conectar a n8n ({N8N_WEBHOOK_URL}): {str(e)}"
+    if n8n_enviado or contrato_enviado:
+        db.commit()
 
     return {
-        "message": "Venta registrada con éxito.",
+        "message": "Contrato de financiamiento registrado con éxito." if nuevo_contrato else "Venta registrada con éxito.",
+        "tipo_venta": tipo_venta,
         "numero_orden": numero_orden,
         "id_venta": nueva_venta.id_venta,
+        "id_contrato": nuevo_contrato.id_contrato if nuevo_contrato else None,
+        "numero_contrato": nuevo_contrato.numero_contrato if nuevo_contrato else None,
         "equipo_sku": equipo.codigo_interno,
         "desglose": {
             "precio_venta": precio_venta,
-            "capital_recuperado": costo_equipo,
-            "ganancia_neta": ganancia_neta,
+            "capital_recuperado": imp_cap_ini,
+            "ganancia_neta": imp_gan_ini,
+            "ganancia_total_proyectada": ganancia_neta,
+            "monto_inicial": monto_inicial,
+            "saldo_pendiente": float(nuevo_contrato.saldo_pendiente) if nuevo_contrato else 0.0,
             "monto_liquido": monto_liquido,
             "monto_trade_in": monto_trade_in,
-            "cuenta_receptora": cuenta.nombre if cuenta else "Trade-In 100%",
+            "cuenta_receptora": cuenta.nombre if cuenta else ("Trade-In 100%" if monto_trade_in > 0 else "Sin cobro inicial"),
             "saldo_actualizado": float(cuenta.saldo_actual) if cuenta else 0.0
         },
         "webhook_n8n": {
             "enviado": n8n_enviado,
             "endpoint": N8N_WEBHOOK_URL,
             "error": n8n_error
-        }
+        },
+        "webhook_contrato": {
+            "enviado": contrato_enviado,
+            "endpoint": N8N_CONTRATO_WEBHOOK_URL,
+            "error": contrato_error
+        } if nuevo_contrato else None
     }
+
+
+@app.get("/api/admin/ventas")
+def listar_ventas_admin(limit: int = 50, db: Session = Depends(get_db)):
+    """Historial reciente de ventas con estado de Nota de Entrega n8n."""
+    ventas = (
+        db.query(models.Venta)
+        .options(
+            joinedload(models.Venta.cliente),
+            joinedload(models.Venta.equipo).joinedload(models.Equipo.modelo).joinedload(models.Modelo.linea).joinedload(models.Linea.marca),
+            joinedload(models.Venta.cuenta_destino),
+            joinedload(models.Venta.contrato)
+        )
+        .order_by(desc(models.Venta.fecha_venta))
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "id_venta": v.id_venta,
+            "numero_orden": v.numero_orden,
+            "tipo_venta": v.tipo_venta,
+            "fecha_venta": v.fecha_venta,
+            "cliente_nombre": v.cliente.nombre_completo if v.cliente else "",
+            "cliente_cedula": v.cliente.cedula_rif if v.cliente else "",
+            "cliente_telefono": v.cliente.telefono if v.cliente else "",
+            "equipo_sku": v.equipo.codigo_interno if v.equipo else "",
+            "equipo_nombre": _formatear_nombre_equipo_n8n(v.equipo, v.ajuste_hardware_nota) if v.equipo else "",
+            "precio_venta": float(v.precio_venta),
+            "costo_equipo": float(v.costo_equipo),
+            "ganancia_neta": float(v.ganancia_neta),
+            "metodo_pago": v.metodo_pago_nombre,
+            "cuenta_receptora": v.cuenta_destino.nombre if v.cuenta_destino else "-",
+            "ajuste_hardware_nota": v.ajuste_hardware_nota,
+            "monto_trade_in": float(v.monto_trade_in or 0.0),
+            "n8n_procesado": v.n8n_procesado,
+            "n8n_fecha_envio": v.n8n_fecha_envio,
+            "numero_contrato": v.contrato.numero_contrato if v.contrato else None,
+            "id_contrato": v.contrato.id_contrato if v.contrato else None
+        }
+        for v in ventas
+    ]
+
+
+@app.post("/api/admin/ventas/{id_venta}/reenviar-n8n")
+async def reenviar_nota_entrega_n8n(id_venta: int, db: Session = Depends(get_db)):
+    """Reenvía el webhook de nota de entrega hacia n8n para una venta existente."""
+    venta = (
+        db.query(models.Venta)
+        .options(
+            joinedload(models.Venta.cliente),
+            joinedload(models.Venta.equipo).joinedload(models.Equipo.modelo).joinedload(models.Modelo.linea).joinedload(models.Linea.marca)
+        )
+        .filter_by(id_venta=id_venta)
+        .first()
+    )
+    if not venta:
+        raise HTTPException(status_code=404, detail="Venta no encontrada.")
+    payload = construir_payload_n8n_venta(venta, venta.equipo, venta.cliente)
+    ok, err = await enviar_webhook_n8n(N8N_WEBHOOK_URL, payload)
+    if ok:
+        venta.n8n_procesado = True
+        venta.n8n_fecha_envio = func.now()
+        db.commit()
+        return {"message": f"Nota de entrega {venta.numero_orden} reenviada con éxito a n8n.", "enviado": True}
+    return {"message": f"No se pudo conectar con n8n: {err}", "enviado": False, "error": err}
+
+
+@app.get("/api/admin/contratos")
+def listar_contratos_financiamiento(db: Session = Depends(get_db)):
+    """Lista contratos de financiamiento, resumen de crédito por cobrar y próximas cuotas."""
+    contratos = (
+        db.query(models.ContratoFinanciamiento)
+        .options(
+            joinedload(models.ContratoFinanciamiento.venta).joinedload(models.Venta.cliente),
+            joinedload(models.ContratoFinanciamiento.venta)
+                .joinedload(models.Venta.equipo)
+                .joinedload(models.Equipo.modelo)
+                .joinedload(models.Modelo.linea)
+                .joinedload(models.Linea.marca),
+            joinedload(models.ContratoFinanciamiento.cuotas).joinedload(models.CuotaFinanciamiento.cuenta_destino)
+        )
+        .order_by(desc(models.ContratoFinanciamiento.fecha_creacion))
+        .all()
+    )
+
+    hoy = date.today()
+    proximas_cuotas = []
+    contratos_resp = []
+    total_por_cobrar = 0.0
+    activos_count = 0
+    vencidas_count = 0
+
+    for cto in contratos:
+        v = cto.venta
+        cli = v.cliente if v else None
+        eq = v.equipo if v else None
+        eq_desc = _formatear_nombre_equipo_n8n(eq, v.ajuste_hardware_nota) if eq else ""
+        if cto.estado_contrato == "activo":
+            activos_count += 1
+            total_por_cobrar += float(cto.saldo_pendiente)
+
+        cuotas_ord = sorted(list(cto.cuotas or []), key=lambda q: q.numero_cuota)
+        cuotas_resp = []
+        for q in cuotas_ord:
+            estado_eff = q.estado
+            esta_vencida = q.estado == "pendiente" and q.fecha_vencimiento < hoy
+            if esta_vencida:
+                estado_eff = "vencida"
+                if cto.estado_contrato == "activo":
+                    vencidas_count += 1
+
+            cuota_dict = {
+                "id_cuota": q.id_cuota,
+                "numero_cuota": q.numero_cuota,
+                "monto_esperado": float(q.monto_esperado),
+                "fecha_vencimiento": q.fecha_vencimiento.isoformat(),
+                "estado": estado_eff,
+                "esta_vencida": esta_vencida,
+                "monto_pagado": float(q.monto_pagado) if q.monto_pagado is not None else None,
+                "fecha_pago": q.fecha_pago,
+                "cuenta_destino": q.cuenta_destino.nombre if q.cuenta_destino else None,
+                "referencia_comprobante": q.referencia_comprobante
+            }
+            cuotas_resp.append(cuota_dict)
+
+            if cto.estado_contrato == "activo" and q.estado != "pagada":
+                proximas_cuotas.append({
+                    "id_cuota": q.id_cuota,
+                    "id_contrato": cto.id_contrato,
+                    "numero_contrato": cto.numero_contrato,
+                    "numero_cuota": q.numero_cuota,
+                    "total_cuotas": len(cuotas_ord),
+                    "monto_esperado": float(q.monto_esperado),
+                    "saldo_contrato": float(cto.saldo_pendiente),
+                    "fecha_vencimiento": q.fecha_vencimiento.isoformat(),
+                    "estado": estado_eff,
+                    "esta_vencida": esta_vencida,
+                    "dias_restantes": (q.fecha_vencimiento - hoy).days,
+                    "cliente_nombre": cli.nombre_completo if cli else "",
+                    "cliente_telefono": cli.telefono if cli else "",
+                    "cliente_cedula": cli.cedula_rif if cli else "",
+                    "equipo_sku": eq.codigo_interno if eq else "",
+                    "equipo_nombre": eq_desc
+                })
+
+        contratos_resp.append({
+            "id_contrato": cto.id_contrato,
+            "id_venta": cto.id_venta,
+            "numero_contrato": cto.numero_contrato,
+            "numero_orden": v.numero_orden if v else "",
+            "cliente_nombre": cli.nombre_completo if cli else "",
+            "cliente_cedula": cli.cedula_rif if cli else "",
+            "cliente_telefono": cli.telefono if cli else "",
+            "equipo_sku": eq.codigo_interno if eq else "",
+            "equipo_nombre": eq_desc,
+            "precio_compra": float(v.costo_equipo) if v else 0.0,
+            "monto_total": float(cto.monto_total),
+            "monto_inicial": float(cto.monto_inicial),
+            "saldo_pendiente": float(cto.saldo_pendiente),
+            "capital_recuperado": float(cto.capital_recuperado),
+            "estado_contrato": cto.estado_contrato,
+            "n8n_procesado": cto.n8n_procesado,
+            "fecha_creacion": cto.fecha_creacion,
+            "notas": cto.notas,
+            "cuotas": cuotas_resp
+        })
+
+    proximas_cuotas.sort(key=lambda item: (item["fecha_vencimiento"], item["id_contrato"], item["numero_cuota"]))
+
+    return {
+        "resumen": {
+            "total_credito_por_cobrar": round(total_por_cobrar, 2),
+            "contratos_activos": activos_count,
+            "cuotas_vencidas_count": vencidas_count,
+            "cuotas_pendientes_count": len(proximas_cuotas)
+        },
+        "proximas_cuotas": proximas_cuotas,
+        "contratos": contratos_resp
+    }
+
+
+@app.post("/api/admin/contratos/cuotas/{id_cuota}/pagar")
+def registrar_pago_cuota(
+    id_cuota: int,
+    datos: schemas.PagarCuotaRequest,
+    db: Session = Depends(get_db)
+):
+    """Registra el cobro de una cuota, suma a la billetera y divide proporcionalmente en Capital y Ganancia."""
+    cuota = db.query(models.CuotaFinanciamiento).filter_by(id_cuota=id_cuota).with_for_update().first()
+    if not cuota:
+        raise HTTPException(status_code=404, detail="Cuota no encontrada.")
+    if cuota.estado == "pagada":
+        raise HTTPException(status_code=400, detail="Esta cuota ya fue cobrada anteriormente.")
+
+    contrato = db.query(models.ContratoFinanciamiento).filter_by(id_contrato=cuota.id_contrato).with_for_update().first()
+    if not contrato:
+        raise HTTPException(status_code=404, detail="Contrato asociado no encontrado.")
+    if contrato.estado_contrato != "activo":
+        raise HTTPException(status_code=400, detail=f"El contrato {contrato.numero_contrato} no está activo (estado: {contrato.estado_contrato}).")
+
+    venta = db.query(models.Venta).filter_by(id_venta=contrato.id_venta).first()
+    equipo = db.query(models.Equipo).filter_by(id_equipo=venta.id_equipo).with_for_update().first() if venta else None
+
+    cuenta = db.query(models.CuentaFinanciera).filter_by(id_cuenta=datos.id_cuenta_destino).with_for_update().first()
+    if not cuenta or not cuenta.activa:
+        raise HTTPException(status_code=404, detail="La billetera seleccionada no existe o está inactiva.")
+
+    monto_pago = round(float(datos.monto_pagado if datos.monto_pagado is not None else cuota.monto_esperado), 2)
+    saldo_previo = round(float(contrato.saldo_pendiente), 2)
+    if monto_pago <= 0:
+        raise HTTPException(status_code=400, detail="El monto pagado debe ser mayor a $0.")
+    if monto_pago > saldo_previo + 0.05:
+        raise HTTPException(status_code=400, detail=f"El pago (${monto_pago:.2f}) excede el saldo pendiente del contrato (${saldo_previo:.2f}).")
+
+    nuevo_saldo = max(0.0, round(saldo_previo - monto_pago, 2))
+    es_liq_final = nuevo_saldo <= 0.01
+
+    imp_cap, imp_gan = calcular_division_proporcional(
+        monto_pago,
+        float(contrato.monto_total),
+        float(venta.costo_equipo) if venta else 0.0,
+        float(contrato.capital_recuperado),
+        es_liquidacion_final=es_liq_final
+    )
+
+    asiento = models.TransaccionLibroDiario(
+        tipo_movimiento="cuota_financiamiento",
+        id_cuenta_destino=cuenta.id_cuenta,
+        id_equipo=equipo.id_equipo if equipo else None,
+        id_venta=venta.id_venta if venta else None,
+        monto_total=monto_pago,
+        impacto_capital=imp_cap,
+        impacto_ganancia=imp_gan,
+        concepto=f"Cuota #{cuota.numero_cuota} contrato {contrato.numero_contrato} ({cuenta.nombre})",
+        referencia_pago=datos.referencia_comprobante,
+        notas=datos.notas
+    )
+    db.add(asiento)
+    db.flush()
+
+    cuenta.saldo_actual = round(float(cuenta.saldo_actual) + monto_pago, 2)
+    cuota.estado = "pagada"
+    cuota.monto_pagado = monto_pago
+    cuota.fecha_pago = func.now()
+    cuota.id_cuenta_destino = cuenta.id_cuenta
+    cuota.metodo_pago_nombre = datos.metodo_pago_nombre or cuenta.nombre
+    cuota.referencia_comprobante = datos.referencia_comprobante
+    cuota.id_transaccion_contable = asiento.id_transaccion
+
+    contrato.capital_recuperado = round(float(contrato.capital_recuperado) + imp_cap, 2)
+    contrato.saldo_pendiente = 0.0 if es_liq_final else nuevo_saldo
+
+    if es_liq_final:
+        contrato.estado_contrato = "pagado"
+        if equipo:
+            equipo.estado = "vendido"
+        # Si se liquidó anticipadamente el saldo completo, cerrar cualquier cuota restante con $0.00
+        restantes = (
+            db.query(models.CuotaFinanciamiento)
+            .filter(
+                models.CuotaFinanciamiento.id_contrato == contrato.id_contrato,
+                models.CuotaFinanciamiento.id_cuota != cuota.id_cuota,
+                models.CuotaFinanciamiento.estado != "pagada"
+            )
+            .all()
+        )
+        for q_rest in restantes:
+            q_rest.estado = "pagada"
+            q_rest.monto_pagado = 0.0
+            q_rest.fecha_pago = func.now()
+            q_rest.referencia_comprobante = f"Liquidado en cuota #{cuota.numero_cuota}"
+
+    db.commit()
+    return {
+        "message": (
+            f"Cuota #{cuota.numero_cuota} cobrada (${monto_pago:.2f}) — ¡Contrato {contrato.numero_contrato} liquidado al 100%!"
+            if es_liq_final
+            else f"Cuota #{cuota.numero_cuota} cobrada (${monto_pago:.2f}). Capital: +${imp_cap:.2f}, Ganancia: +${imp_gan:.2f}"
+        ),
+        "saldo_pendiente": float(contrato.saldo_pendiente),
+        "estado_contrato": contrato.estado_contrato,
+        "impacto_capital": imp_cap,
+        "impacto_ganancia": imp_gan
+    }
+
+
+@app.post("/api/admin/contratos/{id_contrato}/reenviar-n8n")
+async def reenviar_contrato_n8n(id_contrato: int, db: Session = Depends(get_db)):
+    """Reenvía el payload del contrato de financiamiento hacia n8n."""
+    contrato = (
+        db.query(models.ContratoFinanciamiento)
+        .options(
+            joinedload(models.ContratoFinanciamiento.venta).joinedload(models.Venta.cliente),
+            joinedload(models.ContratoFinanciamiento.venta)
+                .joinedload(models.Venta.equipo)
+                .joinedload(models.Equipo.modelo)
+                .joinedload(models.Modelo.linea)
+                .joinedload(models.Linea.marca),
+            joinedload(models.ContratoFinanciamiento.cuotas)
+        )
+        .filter_by(id_contrato=id_contrato)
+        .first()
+    )
+    if not contrato:
+        raise HTTPException(status_code=404, detail="Contrato no encontrado.")
+    payload = construir_payload_n8n_contrato(contrato, contrato.venta, contrato.venta.equipo, contrato.venta.cliente)
+    ok, err = await enviar_webhook_n8n(N8N_CONTRATO_WEBHOOK_URL, payload)
+    if ok:
+        contrato.n8n_procesado = True
+        contrato.n8n_fecha_envio = func.now()
+        db.commit()
+        return {"message": f"Contrato {contrato.numero_contrato} enviado con éxito a n8n.", "enviado": True}
+    return {"message": f"No se pudo conectar con n8n: {err}", "enviado": False, "error": err}
 
 # =============================================================================
 # 4. MÓDULO DE CONTABILIDAD, TESORERÍA Y LIBRO DIARIO

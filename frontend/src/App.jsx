@@ -4,7 +4,7 @@ import {
   Camera, Upload, CheckCircle2, AlertCircle, RefreshCw, 
   ArrowRightLeft, TrendingUp, ShieldAlert, X, Eye, EyeOff, Tag,
   Trash2, Star, ArrowUp, ArrowDown, Sparkles, Layers, Image as ImageIcon,
-  Edit, Package, Wallet, MinusCircle, Landmark
+  Edit, Package, Wallet, MinusCircle, Landmark, CreditCard, Cpu, Send
 } from "lucide-react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import NotificationToast from "./components/common/NotificationToast.jsx";
@@ -15,6 +15,8 @@ import ModalNuevaPantalla from "./components/inventory/ModalNuevaPantalla.jsx";
 import ModalEliminarLaptop from "./components/inventory/ModalEliminarLaptop.jsx";
 import ModalMultimedia from "./components/media/ModalMultimedia.jsx";
 import ModalMovimientoTesoreria from "./components/treasury/ModalMovimientoTesoreria.jsx";
+import TabCreditoContratos from "./components/credit/TabCreditoContratos.jsx";
+import ModalPagarCuota from "./components/credit/ModalPagarCuota.jsx";
 
 const API_BASE = "/api/admin";
 
@@ -117,7 +119,27 @@ export default function App() {
     origen_registro: "compra_tesoreria",
     pagos_compra: [{ id_cuenta: "", monto: "", referencia_pago: "" }],
     id_cuenta_ajuste: "",
-    referencia_ajuste: ""
+    referencia_ajuste: "",
+    opciones_hardware: []
+  });
+
+  // Historial ventas y módulo Crédito / Financiamiento
+  const [ventasHistorial, setVentasHistorial] = useState([]);
+  const [creditoData, setCreditoData] = useState({
+    resumen: {
+      total_credito_por_cobrar: 0,
+      contratos_activos: 0,
+      cuotas_vencidas_count: 0,
+      cuotas_pendientes_count: 0
+    },
+    proximas_cuotas: [],
+    contratos: []
+  });
+  const [cuotaACobrar, setCuotaACobrar] = useState(null);
+  const [genCuotasCfg, setGenCuotasCfg] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return { numCuotas: 3, diasIntervalo: 30, primeraFecha: d.toISOString().slice(0, 10) };
   });
 
   // Estado Formulario Venta (POS)
@@ -128,13 +150,20 @@ export default function App() {
     telefono_cliente: "",
     correo_cliente: "",
     ubicacion_cliente: "",
+    tipo_venta: "contado",
+    ajuste_precio_venta: "",
+    ajuste_hardware_nota: "",
+    precio_venta_final: "",
     id_cuenta_destino: "",
     metodo_pago_nombre: "Zelle",
     referencia_comprobante: "",
     acepta_trade_in: false,
     monto_trade_in: "",
     id_equipo_trade_in: "",
-    trade_in_nota: ""
+    trade_in_nota: "",
+    monto_inicial: "",
+    cuotas: [],
+    notas_contrato: ""
   });
   const [resultadoVenta, setResultadoVenta] = useState(null);
 
@@ -161,16 +190,20 @@ export default function App() {
   const cargarTodo = async () => {
     setLoading(true);
     try {
-      const [resLaptops, resHard, resTes, resMov] = await Promise.all([
+      const [resLaptops, resHard, resTes, resMov, resVentas, resCredito] = await Promise.all([
         fetch(`${API_BASE}/laptops`),
         fetch(`${API_BASE}/catalogo-hardware`),
         fetch(`${API_BASE}/tesoreria/balance`),
-        fetch(`${API_BASE}/tesoreria/movimientos`)
+        fetch(`${API_BASE}/tesoreria/movimientos`),
+        fetch(`${API_BASE}/ventas`),
+        fetch(`${API_BASE}/contratos`)
       ]);
       if (resLaptops.ok) setLaptops(await resLaptops.json());
       if (resHard.ok) setCatalogoHardware(await resHard.json());
       if (resTes.ok) setTesoreria(await resTes.json());
       if (resMov.ok) setMovimientos(await resMov.json());
+      if (resVentas.ok) setVentasHistorial(await resVentas.json());
+      if (resCredito.ok) setCreditoData(await resCredito.json());
     } catch (e) {
       mostrarNotif("error", "Error conectando con la API: " + e.message);
     } finally {
@@ -222,22 +255,125 @@ export default function App() {
     };
   }, [modalScannerOpen]);
 
+  const laptopVentaSel = laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId));
+  const precioBaseSel = Number(laptopVentaSel?.precio_venta || 0);
+  const ajusteHwMonto = parseFloat(formVenta.ajuste_precio_venta) || 0;
+  const precioCalculadoVenta =
+    formVenta.precio_venta_final !== "" && formVenta.precio_venta_final !== undefined
+      ? Math.max(0, +(parseFloat(formVenta.precio_venta_final) || 0).toFixed(2))
+      : Math.max(0, +(precioBaseSel + ajusteHwMonto).toFixed(2));
+
+  const generarCronogramaCuotas = () => {
+    const n = Math.max(1, parseInt(genCuotasCfg.numCuotas, 10) || 1);
+    const interval = Math.max(1, parseInt(genCuotasCfg.diasIntervalo, 10) || 30);
+    const inicial = parseFloat(formVenta.monto_inicial) || 0;
+    const saldo = Math.max(0, +(precioCalculadoVenta - inicial).toFixed(2));
+    if (saldo <= 0) {
+      return mostrarNotif("error", "El saldo a financiar (Total - Inicial) debe ser mayor a $0.");
+    }
+    const baseFecha = genCuotasCfg.primeraFecha ? new Date(`${genCuotasCfg.primeraFecha}T12:00:00`) : new Date();
+    const montoBase = Math.floor((saldo / n) * 100) / 100;
+    const rows = Array.from({ length: n }, (_, i) => {
+      const f = new Date(baseFecha);
+      f.setDate(f.getDate() + i * interval);
+      const isLast = i === n - 1;
+      const montoCuota = isLast ? +(saldo - montoBase * (n - 1)).toFixed(2) : montoBase;
+      return {
+        numero_cuota: i + 1,
+        monto_esperado: montoCuota.toFixed(2),
+        fecha_vencimiento: f.toISOString().slice(0, 10)
+      };
+    });
+    setFormVenta((prev) => ({ ...prev, cuotas: rows }));
+  };
+
+  const handleConfirmarPagoCuota = async (idCuota, payload) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/contratos/cuotas/${idCuota}/pagar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Error cobrando cuota");
+      setCuotaACobrar(null);
+      mostrarNotif("exito", data.message);
+      cargarTodo();
+    } catch (err) {
+      mostrarNotif("error", err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleReenviarNotaVenta = async (idVenta) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/ventas/${idVenta}/reenviar-n8n`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Error reenviando nota");
+      mostrarNotif(data.enviado ? "exito" : "info", data.message);
+      cargarTodo();
+    } catch (err) {
+      mostrarNotif("error", err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleReenviarContratoN8n = async (idContrato) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/contratos/${idContrato}/reenviar-n8n`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Error reenviando contrato");
+      mostrarNotif(data.enviado ? "exito" : "info", data.message);
+      cargarTodo();
+    } catch (err) {
+      mostrarNotif("error", err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Manejo de Venta
   const handleRegistrarVenta = async (e) => {
     e.preventDefault();
     if (!ventaLaptopId) return mostrarNotif("error", "Selecciona una laptop para la venta.");
+    if (precioCalculadoVenta <= 0) return mostrarNotif("error", "El precio final debe ser mayor a $0.");
 
-    const laptopSel = laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId));
-    const precioVentaSel = Number(laptopSel?.precio_venta || 0);
+    const esFinanciamiento = formVenta.tipo_venta === "financiamiento";
     const montoTradeIn = formVenta.acepta_trade_in ? parseFloat(formVenta.monto_trade_in || 0) : 0;
 
     if (formVenta.acepta_trade_in) {
-      if (!Number.isFinite(montoTradeIn) || montoTradeIn <= 0 || montoTradeIn > precioVentaSel) {
-        return mostrarNotif("error", `El monto de Trade-In debe ser mayor a $0 y menor o igual a $${precioVentaSel.toFixed(2)}.`);
+      if (!Number.isFinite(montoTradeIn) || montoTradeIn <= 0 || montoTradeIn > precioCalculadoVenta) {
+        return mostrarNotif("error", `El monto de Trade-In debe ser mayor a $0 y menor o igual a $${precioCalculadoVenta.toFixed(2)}.`);
       }
     }
 
-    const montoLiquido = Math.max(0, +(precioVentaSel - montoTradeIn).toFixed(2));
+    let montoInicial = precioCalculadoVenta;
+    if (esFinanciamiento) {
+      montoInicial = formVenta.monto_inicial !== "" ? parseFloat(formVenta.monto_inicial) : 0;
+      if (!Number.isFinite(montoInicial) || montoInicial < 0 || montoInicial > precioCalculadoVenta) {
+        return mostrarNotif("error", `El pago inicial debe estar entre $0 y $${precioCalculadoVenta.toFixed(2)}.`);
+      }
+      if (montoTradeIn > montoInicial) {
+        return mostrarNotif("error", "El monto de Trade-In no puede exceder el pago inicial del financiamiento.");
+      }
+      if (!Array.isArray(formVenta.cuotas) || formVenta.cuotas.length === 0) {
+        return mostrarNotif("error", "Genera o agrega al menos una cuota para el financiamiento.");
+      }
+      const sumaC = formVenta.cuotas.reduce((acc, q) => acc + (parseFloat(q.monto_esperado) || 0), 0);
+      if (Math.abs(+(montoInicial + sumaC).toFixed(2) - precioCalculadoVenta) > 0.05) {
+        return mostrarNotif(
+          "error",
+          `Inicial ($${montoInicial.toFixed(2)}) + Cuotas ($${sumaC.toFixed(2)}) debe igualar el total ($${precioCalculadoVenta.toFixed(2)}).`
+        );
+      }
+    }
+
+    const montoLiquido = Math.max(0, +(montoInicial - montoTradeIn).toFixed(2));
     if (montoLiquido > 0 && !formVenta.id_cuenta_destino) {
       return mostrarNotif("error", "Selecciona la cuenta receptora del saldo líquido.");
     }
@@ -254,6 +390,10 @@ export default function App() {
           telefono_cliente: formVenta.telefono_cliente,
           correo_cliente: formVenta.correo_cliente,
           ubicacion_cliente: formVenta.ubicacion_cliente,
+          tipo_venta: formVenta.tipo_venta,
+          precio_venta_final: precioCalculadoVenta,
+          ajuste_precio_venta: ajusteHwMonto,
+          ajuste_hardware_nota: formVenta.ajuste_hardware_nota?.trim() || null,
           id_cuenta_destino: montoLiquido > 0 && formVenta.id_cuenta_destino ? parseInt(formVenta.id_cuenta_destino, 10) : null,
           metodo_pago_nombre: montoLiquido === 0 && montoTradeIn > 0 ? "Trade-In 100%" : formVenta.metodo_pago_nombre,
           referencia_comprobante: formVenta.referencia_comprobante,
@@ -262,14 +402,23 @@ export default function App() {
             formVenta.acepta_trade_in && formVenta.id_equipo_trade_in
               ? parseInt(formVenta.id_equipo_trade_in, 10)
               : null,
-          trade_in_nota: formVenta.acepta_trade_in ? (formVenta.trade_in_nota?.trim() || null) : null
+          trade_in_nota: formVenta.acepta_trade_in ? (formVenta.trade_in_nota?.trim() || null) : null,
+          monto_inicial: esFinanciamiento ? montoInicial : 0,
+          cuotas: esFinanciamiento
+            ? formVenta.cuotas.map((q, idx) => ({
+                numero_cuota: idx + 1,
+                monto_esperado: parseFloat(q.monto_esperado),
+                fecha_vencimiento: q.fecha_vencimiento
+              }))
+            : [],
+          notas_contrato: esFinanciamiento ? (formVenta.notas_contrato?.trim() || null) : null
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Error registrando la venta");
 
       setResultadoVenta(data);
-      mostrarNotif("exito", `¡Venta procesada con éxito! Orden: ${data.numero_orden}`);
+      mostrarNotif("exito", data.message || `¡Operación procesada! Orden: ${data.numero_orden}`);
       setVentaLaptopId("");
       setFormVenta({
         nombre_cliente: "",
@@ -277,13 +426,20 @@ export default function App() {
         telefono_cliente: "",
         correo_cliente: "",
         ubicacion_cliente: "",
+        tipo_venta: "contado",
+        ajuste_precio_venta: "",
+        ajuste_hardware_nota: "",
+        precio_venta_final: "",
         id_cuenta_destino: "",
         metodo_pago_nombre: "Zelle",
         referencia_comprobante: "",
         acepta_trade_in: false,
         monto_trade_in: "",
         id_equipo_trade_in: "",
-        trade_in_nota: ""
+        trade_in_nota: "",
+        monto_inicial: "",
+        cuotas: [],
+        notas_contrato: ""
       });
       cargarTodo();
     } catch (err) {
@@ -352,7 +508,16 @@ export default function App() {
         precio_oferta: formLaptop.precio_oferta ? parseFloat(formLaptop.precio_oferta) : null,
         categorias: formLaptop.categorias || "",
         ideal_software: formLaptop.ideal_software || "",
-        publicado_tienda: formLaptop.publicado_tienda !== false
+        publicado_tienda: formLaptop.publicado_tienda !== false,
+        opciones_hardware: (Array.isArray(formLaptop.opciones_hardware) ? formLaptop.opciones_hardware : [])
+          .filter((op) => op.etiqueta && op.capacidad_gb)
+          .map((op) => ({
+            tipo: op.tipo,
+            capacidad_gb: parseInt(op.capacidad_gb, 10),
+            etiqueta: op.etiqueta.trim(),
+            diferencia_precio: parseFloat(op.diferencia_precio || 0),
+            es_base: Boolean(op.es_base)
+          }))
       };
 
       const payload = isEditing
@@ -427,7 +592,8 @@ export default function App() {
         }
       ],
       id_cuenta_ajuste: "",
-      referencia_ajuste: ""
+      referencia_ajuste: "",
+      opciones_hardware: []
     });
     setModalLaptopOpen(true);
   };
@@ -463,7 +629,14 @@ export default function App() {
       origen_registro: lap.origen_registro || "compra_tesoreria",
       pagos_compra: lap.pagos_compra || [],
       id_cuenta_ajuste: cuentaUnica,
-      referencia_ajuste: ""
+      referencia_ajuste: "",
+      opciones_hardware: (lap.opciones_hardware || []).map((op) => ({
+        tipo: op.tipo,
+        capacidad_gb: String(op.capacidad_gb),
+        etiqueta: op.etiqueta,
+        diferencia_precio: String(op.diferencia_precio),
+        es_base: Boolean(op.es_base)
+      }))
     });
     setModalLaptopOpen(true);
   };
@@ -847,6 +1020,19 @@ export default function App() {
         >
           <DollarSign className="w-4 h-4" /> Tesorería & Libro Diario
         </button>
+        <button
+          onClick={() => setActiveTab("credito")}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${
+            activeTab === "credito" ? "bg-indigo-600 text-white shadow" : "text-slate-400 hover:bg-slate-800 hover:text-white"
+          }`}
+        >
+          <CreditCard className="w-4 h-4" /> Crédito & Cuotas
+          {creditoData.resumen?.cuotas_pendientes_count > 0 && (
+            <span className="text-[10px] bg-amber-500/25 text-amber-200 border border-amber-500/40 px-1.5 py-0.5 rounded-full font-bold">
+              {creditoData.resumen.cuotas_pendientes_count}
+            </span>
+          )}
+        </button>
       </nav>
 
       {/* CONTENIDO PRINCIPAL SEGÚN PESTAÑA */}
@@ -958,12 +1144,255 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Ajuste de Hardware (RAM / SSD) y Modalidad Contado vs Financiamiento */}
+                {laptopVentaSel && (
+                  <div className="space-y-3">
+                    <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-indigo-300 flex items-center gap-1.5">
+                          <Cpu className="w-4 h-4" /> Ajuste RAM / SSD en Nota o Contrato (Opcional)
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Base: <strong className="text-slate-200">${precioBaseSel.toFixed(2)}</strong>
+                        </span>
+                      </div>
+
+                      {Array.isArray(laptopVentaSel.opciones_hardware) && laptopVentaSel.opciones_hardware.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {laptopVentaSel.opciones_hardware.map((op) => (
+                            <button
+                              key={op.id_opcion}
+                              type="button"
+                              onClick={() => {
+                                const diff = Number(op.diferencia_precio || 0);
+                                setFormVenta((prev) => ({
+                                  ...prev,
+                                  ajuste_precio_venta: String(diff),
+                                  ajuste_hardware_nota: `${op.tipo === "ram" ? "RAM" : "SSD"}: ${op.etiqueta} (${diff >= 0 ? "+" : ""}$${diff})`,
+                                  precio_venta_final: ""
+                                }));
+                              }}
+                              className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600/30 border border-slate-700 text-slate-200"
+                            >
+                              {op.etiqueta} ({Number(op.diferencia_precio) >= 0 ? "+" : ""}${Number(op.diferencia_precio).toFixed(0)})
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <div className="sm:col-span-4">
+                          <label className="block text-[11px] text-slate-400 mb-1">Ajuste Precio (+/- $)</label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Ej: 50 o -30"
+                            value={formVenta.ajuste_precio_venta}
+                            onChange={(e) => setFormVenta({ ...formVenta, ajuste_precio_venta: e.target.value, precio_venta_final: "" })}
+                            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono min-h-[38px]"
+                          />
+                        </div>
+                        <div className="sm:col-span-8">
+                          <label className="block text-[11px] text-slate-400 mb-1">Detalle ajuste para la nota / contrato</label>
+                          <input
+                            type="text"
+                            placeholder="Ej: Upgrade de 8GB a 16GB RAM (+$50)"
+                            value={formVenta.ajuste_hardware_nota}
+                            onChange={(e) => setFormVenta({ ...formVenta, ajuste_hardware_nota: e.target.value })}
+                            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white min-h-[38px]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Modalidad: Contado vs Financiamiento (Cuotas) */}
+                    <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setFormVenta({ ...formVenta, tipo_venta: "contado" })}
+                          className={`py-2 px-3 rounded-xl border text-xs font-bold min-h-[42px] ${
+                            formVenta.tipo_venta !== "financiamiento"
+                              ? "bg-emerald-600/25 border-emerald-500 text-emerald-200"
+                              : "bg-slate-800 border-slate-700 text-slate-400"
+                          }`}
+                        >
+                          Pago de Contado (${precioCalculadoVenta.toFixed(2)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormVenta({ ...formVenta, tipo_venta: "financiamiento" })}
+                          className={`py-2 px-3 rounded-xl border text-xs font-bold min-h-[42px] flex items-center justify-center gap-1.5 ${
+                            formVenta.tipo_venta === "financiamiento"
+                              ? "bg-purple-600/25 border-purple-500 text-purple-200"
+                              : "bg-slate-800 border-slate-700 text-slate-400"
+                          }`}
+                        >
+                          <CreditCard className="w-3.5 h-3.5" /> Financiamiento (Cuotas)
+                        </button>
+                      </div>
+
+                      {formVenta.tipo_venta === "financiamiento" && (
+                        <div className="space-y-3 pt-2 border-t border-slate-800">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] text-slate-300 font-semibold mb-1">
+                                Precio Total Contrato ($) *
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="1"
+                                placeholder={String(precioCalculadoVenta.toFixed(2))}
+                                value={formVenta.precio_venta_final !== "" ? formVenta.precio_venta_final : String(precioCalculadoVenta)}
+                                onChange={(e) => setFormVenta({ ...formVenta, precio_venta_final: e.target.value })}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono min-h-[40px]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-slate-300 font-semibold mb-1">
+                                Pago Inicial Hoy ($) *
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                max={precioCalculadoVenta}
+                                placeholder="Ej: 250.00"
+                                value={formVenta.monto_inicial}
+                                onChange={(e) => setFormVenta({ ...formVenta, monto_inicial: e.target.value })}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-emerald-300 font-mono min-h-[40px]"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Generador rápido de cronograma */}
+                          <div className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                            <span className="text-[11px] font-semibold text-purple-300 block">
+                              Generador flexible de cuotas
+                            </span>
+                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 items-end">
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">Cuotas</label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="24"
+                                  value={genCuotasCfg.numCuotas}
+                                  onChange={(e) => setGenCuotasCfg({ ...genCuotasCfg, numCuotas: e.target.value })}
+                                  className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">Cada</label>
+                                <select
+                                  value={genCuotasCfg.diasIntervalo}
+                                  onChange={(e) => setGenCuotasCfg({ ...genCuotasCfg, diasIntervalo: e.target.value })}
+                                  className="w-full bg-slate-800 border border-slate-700 rounded px-1.5 py-1.5 text-xs text-white"
+                                >
+                                  <option value={7}>Semanal</option>
+                                  <option value={15}>Quincenal</option>
+                                  <option value={30}>Mensual</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">1er Venc.</label>
+                                <input
+                                  type="date"
+                                  value={genCuotasCfg.primeraFecha}
+                                  onChange={(e) => setGenCuotasCfg({ ...genCuotasCfg, primeraFecha: e.target.value })}
+                                  className="w-full bg-slate-800 border border-slate-700 rounded px-1.5 py-1.5 text-[11px] text-white"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={generarCronogramaCuotas}
+                                className="col-span-3 sm:col-span-1 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold py-1.5 px-2.5 rounded min-h-[34px]"
+                              >
+                                Generar
+                              </button>
+                            </div>
+                          </div>
+
+                          {Array.isArray(formVenta.cuotas) && formVenta.cuotas.length > 0 && (
+                            <div className="space-y-1.5">
+                              {formVenta.cuotas.map((q, idx) => (
+                                <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-900/90 p-2 rounded-lg border border-slate-800">
+                                  <span className="col-span-2 text-[11px] font-bold text-indigo-300">#{idx + 1}</span>
+                                  <div className="col-span-4">
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0.01"
+                                      value={q.monto_esperado}
+                                      onChange={(e) =>
+                                        setFormVenta((prev) => ({
+                                          ...prev,
+                                          cuotas: prev.cuotas.map((item, i) => (i === idx ? { ...item, monto_esperado: e.target.value } : item))
+                                        }))
+                                      }
+                                      className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white font-mono"
+                                      required
+                                    />
+                                  </div>
+                                  <div className="col-span-5">
+                                    <input
+                                      type="date"
+                                      value={q.fecha_vencimiento}
+                                      onChange={(e) =>
+                                        setFormVenta((prev) => ({
+                                          ...prev,
+                                          cuotas: prev.cuotas.map((item, i) => (i === idx ? { ...item, fecha_vencimiento: e.target.value } : item))
+                                        }))
+                                      }
+                                      className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-[11px] text-white"
+                                      required
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setFormVenta((prev) => ({
+                                        ...prev,
+                                        cuotas: prev.cuotas.filter((_, i) => i !== idx)
+                                      }))
+                                    }
+                                    className="col-span-1 text-rose-400 flex justify-end"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                              <div className="flex justify-between text-[11px] px-2 py-1 bg-slate-900 rounded border border-slate-800">
+                                <span className="text-slate-400">
+                                  Total programado: <strong>${((parseFloat(formVenta.monto_inicial) || 0) + formVenta.cuotas.reduce((a, c) => a + (parseFloat(c.monto_esperado) || 0), 0)).toFixed(2)}</strong>
+                                </span>
+                                <span className="text-indigo-300 font-bold">Contrato: ${precioCalculadoVenta.toFixed(2)}</span>
+                              </div>
+                            </div>
+                          )}
+
+                          <input
+                            type="text"
+                            placeholder="Notas / condiciones del contrato (opcional)"
+                            value={formVenta.notas_contrato}
+                            onChange={(e) => setFormVenta({ ...formVenta, notas_contrato: e.target.value })}
+                            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Opción Parte de Pago (Trade-In) */}
                 {ventaLaptopId && (() => {
-                  const lapSel = laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId));
-                  const precioSel = Number(lapSel?.precio_venta || 0);
+                  const montoBaseOperacion =
+                    formVenta.tipo_venta === "financiamiento"
+                      ? parseFloat(formVenta.monto_inicial) || 0
+                      : precioCalculadoVenta;
                   const tiVal = formVenta.acepta_trade_in ? (parseFloat(formVenta.monto_trade_in) || 0) : 0;
-                  const saldoRestante = Math.max(0, +(precioSel - tiVal).toFixed(2));
+                  const saldoRestante = Math.max(0, +(montoBaseOperacion - tiVal).toFixed(2));
                   return (
                     <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
                       <label className="flex items-center justify-between cursor-pointer min-h-[36px]">
@@ -999,7 +1428,7 @@ export default function App() {
                                 type="number"
                                 step="0.01"
                                 min="0.01"
-                                max={precioSel}
+                                max={montoBaseOperacion}
                                 placeholder="Ej: 250.00"
                                 value={formVenta.monto_trade_in}
                                 onChange={(e) => setFormVenta({ ...formVenta, monto_trade_in: e.target.value })}
@@ -1033,7 +1462,7 @@ export default function App() {
                             className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
                           />
                           <div className="flex justify-between items-center text-[11px] bg-slate-900 rounded-lg px-3 py-1.5 border border-slate-800">
-                            <span className="text-slate-400">Precio venta: <strong>${precioSel.toFixed(2)}</strong></span>
+                            <span className="text-slate-400">Base hoy: <strong>${montoBaseOperacion.toFixed(2)}</strong></span>
                             <span className="text-emerald-400 font-bold">Líquido a cobrar en billetera: ${saldoRestante.toFixed(2)}</span>
                           </div>
                         </div>
@@ -1043,64 +1472,67 @@ export default function App() {
                 })()}
 
                 {/* Cuenta Receptora y Método de Pago */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
-                      Cuenta Receptora de Fondos{" "}
-                      {formVenta.acepta_trade_in &&
-                      Number(laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId))?.precio_venta || 0) -
-                        (parseFloat(formVenta.monto_trade_in) || 0) <= 0
-                        ? "(Opcional - 100% Trade-In)"
-                        : "*"}
-                    </label>
-                    <select
-                      value={formVenta.id_cuenta_destino}
-                      onChange={(e) => {
-                        const id = e.target.value;
-                        const cuentaObj = tesoreria.cuentas.find((c) => c.id_cuenta === parseInt(id, 10));
-                        setFormVenta({
-                          ...formVenta,
-                          id_cuenta_destino: id,
-                          metodo_pago_nombre: cuentaObj ? cuentaObj.nombre : "Zelle"
-                        });
-                      }}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500 min-h-[44px]"
-                      required={
-                        !(
-                          formVenta.acepta_trade_in &&
-                          Number(laptops.find((l) => String(l.id_equipo) === String(ventaLaptopId))?.precio_venta || 0) -
-                            (parseFloat(formVenta.monto_trade_in) || 0) <= 0
-                        )
-                      }
-                    >
-                      <option value="">-- Elige cuenta bancaria / wallet --</option>
-                      {tesoreria.cuentas.map((c) => (
-                        <option key={c.id_cuenta} value={c.id_cuenta}>
-                          {c.nombre} (${c.saldo_actual.toFixed(2)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">Referencia / Comprobante</label>
-                    <input
-                      type="text"
-                      placeholder="Ej: #Ref 987410"
-                      value={formVenta.referencia_comprobante}
-                      onChange={(e) => setFormVenta({ ...formVenta, referencia_comprobante: e.target.value })}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500 min-h-[44px]"
-                    />
-                  </div>
-                </div>
+                {(() => {
+                  const montoHoy =
+                    formVenta.tipo_venta === "financiamiento"
+                      ? parseFloat(formVenta.monto_inicial) || 0
+                      : precioCalculadoVenta;
+                  const tiVal = formVenta.acepta_trade_in ? (parseFloat(formVenta.monto_trade_in) || 0) : 0;
+                  const requiereCuenta = montoHoy - tiVal > 0;
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                          Cuenta Receptora de Fondos {!requiereCuenta ? "(Opcional)" : "*"}
+                        </label>
+                        <select
+                          value={formVenta.id_cuenta_destino}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            const cuentaObj = tesoreria.cuentas.find((c) => c.id_cuenta === parseInt(id, 10));
+                            setFormVenta({
+                              ...formVenta,
+                              id_cuenta_destino: id,
+                              metodo_pago_nombre: cuentaObj ? cuentaObj.nombre : "Zelle"
+                            });
+                          }}
+                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500 min-h-[44px]"
+                          required={requiereCuenta}
+                        >
+                          <option value="">-- Elige cuenta bancaria / wallet --</option>
+                          {tesoreria.cuentas.map((c) => (
+                            <option key={c.id_cuenta} value={c.id_cuenta}>
+                              {c.nombre} (${c.saldo_actual.toFixed(2)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1">Referencia / Comprobante</label>
+                        <input
+                          type="text"
+                          placeholder="Ej: #Ref 987410"
+                          value={formVenta.referencia_comprobante}
+                          onChange={(e) => setFormVenta({ ...formVenta, referencia_comprobante: e.target.value })}
+                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-indigo-500 min-h-[44px]"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Botón Acción Principal */}
                 <button
                   type="submit"
                   disabled={loading || !ventaLaptopId}
-                  className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 transition disabled:opacity-50"
+                  className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 transition disabled:opacity-50 min-h-[44px]"
                 >
                   <CheckCircle2 className="w-5 h-5" />
-                  <span>Confirmar Venta y Disparar Nota a n8n</span>
+                  <span>
+                    {formVenta.tipo_venta === "financiamiento"
+                      ? "Registrar Contrato de Financiamiento y Enviar a n8n"
+                      : "Confirmar Venta y Disparar Nota a n8n"}
+                  </span>
                 </button>
               </form>
             </div>
@@ -1144,15 +1576,29 @@ export default function App() {
                   </div>
 
                   {/* Estado Webhook n8n */}
-                  <div className={`p-3 rounded-xl text-xs flex items-center justify-between border ${
-                    resultadoVenta.webhook_n8n.enviado 
-                      ? "bg-emerald-900/30 text-emerald-300 border-emerald-800" 
-                      : "bg-amber-900/30 text-amber-300 border-amber-800"
-                  }`}>
-                    <span>Webhook n8n:</span>
-                    <span className="font-bold">
-                      {resultadoVenta.webhook_n8n.enviado ? "ENVIADO CON ÉXITO" : "PENDIENTE (Revisar n8n)"}
-                    </span>
+                  <div className="space-y-2">
+                    <div className={`p-3 rounded-xl text-xs flex items-center justify-between border ${
+                      resultadoVenta.webhook_n8n.enviado 
+                        ? "bg-emerald-900/30 text-emerald-300 border-emerald-800" 
+                        : "bg-amber-900/30 text-amber-300 border-amber-800"
+                    }`}>
+                      <span>Nota de Entrega n8n:</span>
+                      <span className="font-bold">
+                        {resultadoVenta.webhook_n8n.enviado ? "ENVIADO CON ÉXITO" : "PENDIENTE (Reenviar luego)"}
+                      </span>
+                    </div>
+                    {resultadoVenta.webhook_contrato && (
+                      <div className={`p-3 rounded-xl text-xs flex items-center justify-between border ${
+                        resultadoVenta.webhook_contrato.enviado 
+                          ? "bg-emerald-900/30 text-emerald-300 border-emerald-800" 
+                          : "bg-amber-900/30 text-amber-300 border-amber-800"
+                      }`}>
+                        <span>Contrato {resultadoVenta.numero_contrato} n8n:</span>
+                        <span className="font-bold">
+                          {resultadoVenta.webhook_contrato.enviado ? "ENVIADO CON ÉXITO" : "PENDIENTE (Reenviar en Crédito)"}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <button
@@ -1182,7 +1628,62 @@ export default function App() {
                 </div>
               )}
             </div>
-          </div>
+
+          {/* Historial Reciente de Ventas y Reenvío n8n */}
+          {ventasHistorial.length > 0 && (
+            <div className="lg:col-span-12 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 shadow-xl">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm text-white">Historial Reciente de Ventas y Notas de Entrega (n8n)</h3>
+                <span className="text-xs text-slate-400">Últimas {ventasHistorial.length} operaciones</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-800 text-slate-400 uppercase text-[10px]">
+                    <tr>
+                      <th className="p-2.5">Orden / Contrato</th>
+                      <th className="p-2.5">Cliente</th>
+                      <th className="p-2.5">Equipo</th>
+                      <th className="p-2.5">Total</th>
+                      <th className="p-2.5">Estado n8n</th>
+                      <th className="p-2.5 text-right">Reenviar Nota</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {ventasHistorial.slice(0, 10).map((v) => (
+                      <tr key={v.id_venta} className="hover:bg-slate-800/40">
+                        <td className="p-2.5 whitespace-nowrap">
+                          <span className="font-mono font-bold text-indigo-300 block">{v.numero_orden}</span>
+                          <span className="text-[10px] text-slate-400 capitalize">{v.tipo_venta}</span>
+                        </td>
+                        <td className="p-2.5">
+                          <span className="font-semibold text-white block">{v.cliente_nombre}</span>
+                          <span className="text-[10px] text-slate-400">{v.cliente_cedula}</span>
+                        </td>
+                        <td className="p-2.5 text-slate-200">{v.equipo_nombre}</td>
+                        <td className="p-2.5 font-bold text-emerald-400 whitespace-nowrap">${v.precio_venta.toFixed(2)}</td>
+                        <td className="p-2.5 whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${v.n8n_procesado ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>
+                            {v.n8n_procesado ? "Nota Enviada" : "Pendiente"}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => handleReenviarNotaVenta(v.id_venta)}
+                            className="bg-slate-800 hover:bg-indigo-600/30 border border-slate-700 text-indigo-300 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 min-h-[34px]"
+                          >
+                            <Send className="w-3 h-3" /> Reenviar Nota
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
         )}
 
         {/* ============================================================== */}
@@ -1210,6 +1711,7 @@ export default function App() {
                 >
                   <option value="">Todos los Estados</option>
                   <option value="disponible">Disponibles</option>
+                  <option value="financiado">Financiados</option>
                   <option value="vendido">Vendidos</option>
                   <option value="reservado">Reservados</option>
                 </select>
@@ -1265,6 +1767,8 @@ export default function App() {
                           className={`text-xs font-bold px-2 py-0.5 rounded-full ${
                             lap.estado === "disponible"
                               ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                              : lap.estado === "financiado"
+                              ? "bg-purple-500/20 text-purple-300 border border-purple-500/30"
                               : "bg-slate-700 text-slate-400"
                           }`}
                         >
@@ -1286,6 +1790,11 @@ export default function App() {
                         <span className="text-slate-500 text-[10px] ml-1">(Costo: ${lap.precio_compra.toFixed(2)})</span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        {Array.isArray(lap.opciones_hardware) && lap.opciones_hardware.length > 0 && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                            {lap.opciones_hardware.length} opc.
+                          </span>
+                        )}
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
                           {lap.origen_registro === "compra_tesoreria"
                             ? "Tesorería"
@@ -1594,6 +2103,18 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 4: CRÉDITO, CONTRATOS Y CUOTAS POR COBRAR              */}
+        {/* ============================================================== */}
+        {activeTab === "credito" && (
+          <TabCreditoContratos
+            creditoData={creditoData}
+            loading={loading}
+            onAbrirPagarCuota={(cuota) => setCuotaACobrar(cuota)}
+            onReenviarContratoN8n={handleReenviarContratoN8n}
+          />
+        )}
       </main>
 
       {/* ============================================================== */}
@@ -1687,35 +2208,54 @@ export default function App() {
         loading={loading}
       />
 
+      {/* MODAL: COBRO DE CUOTA DE FINANCIAMIENTO */}
+      <ModalPagarCuota
+        isOpen={Boolean(cuotaACobrar)}
+        onClose={() => setCuotaACobrar(null)}
+        cuota={cuotaACobrar}
+        cuentas={tesoreria.cuentas}
+        loading={loading}
+        onConfirmarPago={handleConfirmarPagoCuota}
+      />
+
 
       {/* BARRA INFERIOR MÓVIL (TIPO APP NATIVA) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 flex justify-around py-2 z-40">
         <button
           onClick={() => setActiveTab("pos")}
-          className={`flex flex-col items-center gap-1 text-[11px] font-semibold py-1 px-3 rounded-lg ${
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold py-1 px-2.5 rounded-lg ${
             activeTab === "pos" ? "text-indigo-400" : "text-slate-400"
           }`}
         >
           <ShoppingCart className="w-5 h-5" />
-          <span>Venta POS</span>
+          <span>POS</span>
         </button>
         <button
           onClick={() => setActiveTab("inventario")}
-          className={`flex flex-col items-center gap-1 text-[11px] font-semibold py-1 px-3 rounded-lg ${
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold py-1 px-2.5 rounded-lg ${
             activeTab === "inventario" ? "text-indigo-400" : "text-slate-400"
           }`}
         >
           <Laptop className="w-5 h-5" />
-          <span>Inventario</span>
+          <span>Equipos</span>
         </button>
         <button
           onClick={() => setActiveTab("tesoreria")}
-          className={`flex flex-col items-center gap-1 text-[11px] font-semibold py-1 px-3 rounded-lg ${
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold py-1 px-2.5 rounded-lg ${
             activeTab === "tesoreria" ? "text-indigo-400" : "text-slate-400"
           }`}
         >
           <DollarSign className="w-5 h-5" />
           <span>Tesorería</span>
+        </button>
+        <button
+          onClick={() => setActiveTab("credito")}
+          className={`flex flex-col items-center gap-1 text-[11px] font-semibold py-1 px-2.5 rounded-lg ${
+            activeTab === "credito" ? "text-indigo-400" : "text-slate-400"
+          }`}
+        >
+          <CreditCard className="w-5 h-5" />
+          <span>Crédito</span>
         </button>
       </nav>
     </div>
