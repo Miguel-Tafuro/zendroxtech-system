@@ -32,8 +32,8 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-zendrox_user}:${POSTGRES_PASSWORD:-Zendrox_UltraSecret_2026!}@db:5432/${POSTGRES_DB:-zendroxtech_db}
       UPLOAD_DIR: /uploads/laptops
-      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://host.docker.internal:5678/webhook/notas-entrega}
-      N8N_CONTRATO_WEBHOOK_URL: ${N8N_CONTRATO_WEBHOOK_URL:-http://host.docker.internal:5678/webhook/contratos-financiamiento}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/notas-entrega}
+      N8N_CONTRATO_WEBHOOK_URL: ${N8N_CONTRATO_WEBHOOK_URL:-http://n8n:5678/webhook/contratos-financiamiento}
     volumes:
       - ./uploads/laptops:/uploads/laptops
     depends_on:
@@ -58,8 +58,30 @@ services:
     networks:
       - zendrox_net
 
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: zendrox_n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    environment:
+      N8N_HOST: ${N8N_PUBLIC_HOST:-localhost}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      N8N_WEBHOOK_URL: ${N8N_PUBLIC_URL:-http://localhost:5678/}
+      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-false}
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      GENERIC_TIMEZONE: ${TZ:-America/Caracas}
+      TZ: ${TZ:-America/Caracas}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./docs/workflows:/workflows:ro
+    networks:
+      - zendrox_net
+
 volumes:
   postgres_data:
+  n8n_data:
 
 networks:
   zendrox_net:

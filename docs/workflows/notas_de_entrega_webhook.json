@@ -6,7 +6,6 @@
         "httpMethod": "POST",
         "path": "notas-entrega",
         "responseMode": "onReceived",
-        "responseData": "allEntries",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -35,10 +34,12 @@
     {
       "parameters": {
         "operation": "sendMessage",
-        "chatId": "1473006394",
-        "text": "=🛍️ *¡NUEVA VENTA CONFIRMADA EN POS!* 🚀\n\n📋 *Orden:* `{{ $json.numero_orden }}`\n👤 *Cliente:* {{ $json.nombre_cliente }}\n🪪 *Cédula:* {{ $json.cedula_completa }}\n📞 *Teléfono:* {{ $json.telefono_cliente }}\n📍 *Ubicación:* {{ $json.ubicacion }}\n💻 *Equipo:* {{ $json.modelo }}\n🔑 *Serial:* {{ $json.serial_fabricante }}\n💵 *Monto Total:* ${{ $json.precio_display }}\n💳 *Método de Pago:* {{ $json.metodo_pago }}\n🛡️ *Garantía:* {{ $json.meses }} meses ({{ $json.dias }} días)\n📅 *Fecha:* {{ $json.fecha_hoy }}\n\n✅ _Inventario actualizado y Libro Diario registrado con éxito._",
+        "chatId": "-1005684276025",
+        "text": "={{ (() => { const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $('Code in JavaScript').item.json; return `🛍️ <b>¡NUEVA VENTA CONFIRMADA EN POS!</b> 🚀\\n\\n📋 <b>Orden:</b> <code>${esc(j.numero_orden)}</code>\\n👤 <b>Cliente:</b> ${esc(j.nombre_cliente)}\\n🪪 <b>Cédula:</b> ${esc(j.cedula_completa)}\\n📞 <b>Teléfono:</b> ${esc(j.telefono_cliente)}\\n📍 <b>Ubicación:</b> ${esc(j.ubicacion)}\\n💻 <b>Equipo:</b> ${esc(j.modelo)}\\n🔑 <b>Serial:</b> ${esc(j.serial_fabricante)}\\n💵 <b>Monto Total:</b> $${esc(j.precio_display)}\\n💳 <b>Método de Pago:</b> ${esc(j.metodo_pago)}\\n🛡️ <b>Garantía:</b> ${esc(j.meses)} meses (${esc(j.dias)} días)\\n📅 <b>Fecha:</b> ${esc(j.fecha_hoy)}\\n\\n✅ <i>Inventario actualizado y Libro Diario registrado con éxito.</i>`; })() }}",
         "additionalFields": {
-          "parse_mode": "Markdown"
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "message_thread_id": 2
         }
       },
       "type": "n8n-nodes-base.telegram",
@@ -49,6 +50,10 @@
       ],
       "id": "telegram-notif-pos",
       "name": "Notificación Telegram POS",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "credentials": {
         "telegramApi": {
           "id": "notasEntregaBotCred",
@@ -86,7 +91,7 @@
     {
       "parameters": {
         "operation": "update",
-        "documentURL": "={{ $json.id }}",
+        "documentURL": "={{ $('Copy file').item.json.id }}",
         "actionsUi": {
           "actionFields": [
             {
@@ -198,7 +203,7 @@
         "operation": "download",
         "fileId": {
           "__rl": true,
-          "value": "={{ $json.documentId }}",
+          "value": "={{ $('Update a document').item.json.documentId }}",
           "mode": "id"
         },
         "options": {
@@ -248,11 +253,13 @@
     {
       "parameters": {
         "operation": "sendDocument",
-        "chatId": "1473006394",
+        "chatId": "-1005684276025",
         "binaryData": true,
         "additionalFields": {
           "fileName": "=nota de entrega {{ $('Code in JavaScript').item.json.nombre_cliente }} {{ $('Code in JavaScript').item.json.numero_orden }}.pdf",
-          "caption": "=🧾 *Nota de Entrega #{{ $('Code in JavaScript').item.json.numero_orden }}*\n👤 *Cliente:* {{ $('Code in JavaScript').item.json.nombre_cliente }}\n💻 *Equipo:* {{ $('Code in JavaScript').item.json.modelo }}\n💵 *Monto:* ${{ $('Code in JavaScript').item.json.precio_display }}\n💳 *Método de Pago:* {{ $('Code in JavaScript').item.json.metodo_pago }}\n🛡️ *Garantía:* {{ $('Code in JavaScript').item.json.meses }} meses\n📅 *Fecha:* {{ $('Code in JavaScript').item.json.fecha_hoy }}"
+          "caption": "={{ (() => { const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $('Code in JavaScript').item.json; return `🧾 <b>Nota de Entrega #${esc(j.numero_orden)}</b>\\n👤 <b>Cliente:</b> ${esc(j.nombre_cliente)}\\n💻 <b>Equipo:</b> ${esc(j.modelo)}\\n💵 <b>Monto:</b> $${esc(j.precio_display)}\\n💳 <b>Método de Pago:</b> ${esc(j.metodo_pago)}\\n🛡️ <b>Garantía:</b> ${esc(j.meses)} meses\\n📅 <b>Fecha:</b> ${esc(j.fecha_hoy)}`; })() }}",
+          "message_thread_id": 2,
+          "parse_mode": "HTML"
         }
       },
       "type": "n8n-nodes-base.telegram",
@@ -264,6 +271,10 @@
       "id": "968fba57-148d-473e-9fb9-d5f6ed084b3c",
       "name": "Send a document",
       "continueOnFail": true,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "credentials": {
         "telegramApi": {
           "id": "notasEntregaBotCred",
@@ -274,10 +285,12 @@
     {
       "parameters": {
         "operation": "sendMessage",
-        "chatId": "1473006394",
-        "text": "=⚠️ *ALERTA PDF NOTA DE ENTREGA*\n\nLa orden `{{ $('Code in JavaScript').item.json.numero_orden }}` ({{ $('Code in JavaScript').item.json.nombre_cliente }}) fue guardada en BD, *pero falló la generación del PDF en Google Docs/Drive*.\n\nRevisa que el Document ID en el nodo *Copy file* exista y tenga permisos activos.",
+        "chatId": "-1005684276025",
+        "text": "={{ (() => { const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $('Code in JavaScript').item.json; return `⚠️ <b>ALERTA PDF NOTA DE ENTREGA</b>\\n\\nLa orden <code>${esc(j.numero_orden)}</code> (${esc(j.nombre_cliente)}) fue guardada en BD, <b>pero falló la generación del PDF en Google Docs/Drive</b>.\\n\\nRevisa que el Document ID en el nodo <b>Copy file</b> exista y tenga permisos activos.`; })() }}",
         "additionalFields": {
-          "parse_mode": "Markdown"
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "message_thread_id": 2
         }
       },
       "type": "n8n-nodes-base.telegram",
@@ -288,6 +301,10 @@
       ],
       "id": "telegram-error-pdf-nota",
       "name": "Alerta Error PDF Telegram",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "credentials": {
         "telegramApi": {
           "id": "notasEntregaBotCred",

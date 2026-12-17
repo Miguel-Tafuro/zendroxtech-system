@@ -6,7 +6,6 @@
         "httpMethod": "POST",
         "path": "contratos-financiamiento",
         "responseMode": "onReceived",
-        "responseData": "allEntries",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -21,7 +20,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const d = $input.item.json.body || $input.item.json;\nconst cedulaRaw = String(d.cedula_cliente || '').trim().toUpperCase();\nconst cedulaLimpia = cedulaRaw.replace(/^[VEJGP]-?/i, '');\n\nreturn [{\n  json: {\n    numero_contrato: d.numero_contrato || '',\n    numero_orden: d.numero_orden || '',\n    nombre_cliente: d.nombre_cliente || '',\n    cedula_cliente: cedulaLimpia,\n    cedula_completa: cedulaRaw,\n    telefono_cliente: d.telefono_cliente || '',\n    correo: d.correo || 'ventas@zendroxtech.com',\n    ubicacion: d.ubicacion || '',\n    equipo: d.equipo || '',\n    serial_fabricante: d.serial_fabricante || 'N/A',\n    ram: d.ram || '',\n    almacenamiento: d.almacenamiento || '',\n    ajuste_hardware: d.ajuste_hardware || 'Sin modificaciones adicionales',\n    precio_total: Number(d.precio_total || 0).toFixed(2),\n    monto_inicial: Number(d.monto_inicial || 0).toFixed(2),\n    saldo_financiado: Number(d.saldo_financiado || 0).toFixed(2),\n    cantidad_cuotas: String(d.cantidad_cuotas || '0'),\n    cronograma_cuotas: d.cronograma_cuotas || '',\n    metodo_pago: d.metodo_pago || '',\n    fecha_hoy: d.fecha_hoy || '',\n    garantia_meses: String(d.garantia_meses || '2'),\n    garantia_dias: String(d.garantia_dias || '60')\n  }\n}];"
+        "jsCode": "const d = $input.item.json.body || $input.item.json;\nconst cedulaRaw = String(d.cedula_cliente || '').trim().toUpperCase();\nconst cedulaLimpia = cedulaRaw.replace(/^[VEJGP]-?/i, '');\nconst cedulaMatch = cedulaRaw.match(/^([VEJGP])-?(.*)$/i);\nconst cedulaCompleta = cedulaMatch\n  ? `${cedulaMatch[1].toUpperCase()}-${cedulaMatch[2].trim()}`\n  : (cedulaLimpia ? `V-${cedulaLimpia}` : '');\n\nconst MESES = [\n  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',\n  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'\n];\nconst ORDINALES = [\n  'Primera', 'Segunda', 'Tercera', 'Cuarta', 'Quinta', 'Sexta',\n  'Séptima', 'Octava', 'Novena', 'Décima', 'Undécima', 'Duodécima'\n];\n\nconst formatearMontoComa = (val) => Number(val || 0).toFixed(2).replace('.', ',');\n\nconst formatearFechaLarga = (fechaStr) => {\n  const s = String(fechaStr || '').trim();\n  let day, month, year;\n  if (/^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(s)) {\n    const parts = s.split('/');\n    day = parseInt(parts[0], 10);\n    month = parseInt(parts[1], 10);\n    year = parseInt(parts[2], 10);\n  } else if (/^\\d{4}-\\d{2}-\\d{2}/.test(s)) {\n    const parts = s.slice(0, 10).split('-');\n    year = parseInt(parts[0], 10);\n    month = parseInt(parts[1], 10);\n    day = parseInt(parts[2], 10);\n  } else {\n    return s;\n  }\n  if (!month || month < 1 || month > 12) return s;\n  return `${day} de ${MESES[month - 1]} de ${year}`;\n};\n\nconst parseFechaUtc = (fechaStr) => {\n  const s = String(fechaStr || '').trim().slice(0, 10);\n  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) {\n    const [y, m, day] = s.split('-').map(Number);\n    return Date.UTC(y, m - 1, day);\n  }\n  return null;\n};\n\nconst cuotas = Array.isArray(d.cuotas_detalle)\n  ? [...d.cuotas_detalle].sort((a, b) => Number(a.numero_cuota) - Number(b.numero_cuota))\n  : [];\n\nconst calendarioCuotasLista = cuotas.length > 0\n  ? cuotas.map((c, idx) => {\n      const n = Number(c.numero_cuota || (idx + 1));\n      const titulo = n <= ORDINALES.length ? `${ORDINALES[n - 1]} cuota` : `Cuota ${n}`;\n      const fechaTxt = formatearFechaLarga(c.fecha_vencimiento);\n      const montoTxt = formatearMontoComa(c.monto_esperado);\n      return `      •  ${titulo}: El día ${fechaTxt}. (Monto correspondiente a la cuota: ${montoTxt}$)`;\n    }).join('\\n')\n  : (d.cronograma_cuotas || 'Sin cuotas pendientes registradas');\n\nlet freqTexto = '';\nif (cuotas.length >= 2) {\n  const t0 = parseFechaUtc(cuotas[0].fecha_vencimiento);\n  const t1 = parseFechaUtc(cuotas[1].fecha_vencimiento);\n  if (t0 !== null && t1 !== null) {\n    const diffDias = Math.round((t1 - t0) / 86400000);\n    if (diffDias >= 6 && diffDias <= 8) freqTexto = 'cada semana';\n    else if (diffDias >= 13 && diffDias <= 16) freqTexto = 'cada dos semanas';\n    else if (diffDias >= 27 && diffDias <= 32) freqTexto = 'cada mes';\n  }\n}\n\nlet formaPagoCuotas = '';\nconst nCuotas = cuotas.length;\nif (nCuotas === 0) {\n  formaPagoCuotas = '0 cuotas';\n} else if (nCuotas === 1) {\n  formaPagoCuotas = `1 cuota de ${formatearMontoComa(cuotas[0].monto_esperado)} $`;\n} else {\n  const montos = cuotas.map((c) => Number(c.monto_esperado || 0).toFixed(2));\n  const todosIguales = montos.every((m) => m === montos[0]);\n  const primerosIguales = montos.slice(0, -1).every((m) => m === montos[0]) && montos[nCuotas - 1] !== montos[0];\n  const freqSufijo = freqTexto ? ` ${freqTexto}` : '';\n  if (todosIguales) {\n    formaPagoCuotas = `${nCuotas} cuotas de ${formatearMontoComa(montos[0])} $ c/u${freqSufijo}`;\n  } else if (primerosIguales) {\n    formaPagoCuotas = `${nCuotas} cuotas, ${nCuotas - 1} de ${formatearMontoComa(montos[0])} $ c/u${freqSufijo} y 1 final de ${formatearMontoComa(montos[nCuotas - 1])} $`;\n  } else {\n    formaPagoCuotas = `${nCuotas} cuotas${freqTexto ? ' (' + freqTexto + ')' : ''} según el calendario establecido`;\n  }\n}\n\nconst precioTotalNum = Number(d.precio_total || 0);\nconst montoInicialNum = Number(d.monto_inicial || 0);\nconst saldoFinanciadoNum = Number(d.saldo_financiado || 0);\n\nreturn [{\n  json: {\n    numero_contrato: d.numero_contrato || '',\n    numero_orden: d.numero_orden || '',\n    nombre_cliente: d.nombre_cliente || '',\n    cedula_cliente: cedulaLimpia,\n    cedula_completa: cedulaCompleta,\n    telefono_cliente: d.telefono_cliente || '',\n    correo: d.correo || 'ventas@zendroxtech.com',\n    ubicacion: d.ubicacion || '',\n    equipo: d.equipo || '',\n    serial_fabricante: d.serial_fabricante || 'N/A',\n    ram: d.ram || '',\n    almacenamiento: d.almacenamiento || '',\n    ajuste_hardware: d.ajuste_hardware || 'Sin modificaciones adicionales',\n    precio_total: precioTotalNum.toFixed(2),\n    monto_inicial: montoInicialNum.toFixed(2),\n    saldo_financiado: saldoFinanciadoNum.toFixed(2),\n    precio_total_doc: formatearMontoComa(precioTotalNum),\n    monto_inicial_doc: formatearMontoComa(montoInicialNum),\n    saldo_financiado_doc: formatearMontoComa(saldoFinanciadoNum),\n    cantidad_cuotas: String(d.cantidad_cuotas || nCuotas || '0'),\n    cronograma_cuotas: d.cronograma_cuotas || '',\n    forma_pago_cuotas: formaPagoCuotas,\n    calendario_cuotas_lista: calendarioCuotasLista,\n    metodo_pago: d.metodo_pago || '',\n    fecha_hoy: d.fecha_hoy || '',\n    fecha_hoy_texto: formatearFechaLarga(d.fecha_hoy || ''),\n    garantia_meses: String(d.garantia_meses || '2'),\n    garantia_dias: String(d.garantia_dias || '60')\n  }\n}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -35,10 +34,12 @@
     {
       "parameters": {
         "operation": "sendMessage",
-        "chatId": "1473006394",
-        "text": "=📑 *NUEVO CONTRATO DE FINANCIAMIENTO*\n\n📄 *Contrato:* `{{ $json.numero_contrato }}`\n📋 *Orden:* `{{ $json.numero_orden }}`\n👤 *Cliente:* {{ $json.nombre_cliente }} ({{ $json.cedula_completa }})\n📞 *Teléfono:* {{ $json.telefono_cliente }}\n💻 *Equipo:* {{ $json.equipo }}\n💵 *Total Contrato:* ${{ $json.precio_total }}\n💰 *Inicial Recibido:* ${{ $json.monto_inicial }}\n🗓️ *Saldo Financiado ({{ $json.cantidad_cuotas }} cuotas):* ${{ $json.saldo_financiado }}\n📌 *Cronograma:* {{ $json.cronograma_cuotas }}\n📅 *Fecha:* {{ $json.fecha_hoy }}",
+        "chatId": "-1005684276025",
+        "text": "={{ (() => { const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $('Normalizador Contrato JS').item.json; return `📑 <b>NUEVO CONTRATO DE FINANCIAMIENTO</b>\\n\\n📄 <b>Contrato:</b> <code>${esc(j.numero_contrato)}</code>\\n📋 <b>Orden:</b> <code>${esc(j.numero_orden)}</code>\\n👤 <b>Cliente:</b> ${esc(j.nombre_cliente)} (${esc(j.cedula_completa)})\\n📞 <b>Teléfono:</b> ${esc(j.telefono_cliente)}\\n💻 <b>Equipo:</b> ${esc(j.equipo)}\\n💵 <b>Total Contrato:</b> $${esc(j.precio_total)}\\n💰 <b>Inicial Recibido:</b> $${esc(j.monto_inicial)}\\n🗓️ <b>Saldo Financiado (${esc(j.cantidad_cuotas)} cuotas):</b> $${esc(j.saldo_financiado)}\\n📌 <b>Cronograma:</b> ${esc(j.cronograma_cuotas)}\\n📅 <b>Fecha:</b> ${esc(j.fecha_hoy)}`; })() }}",
         "additionalFields": {
-          "parse_mode": "Markdown"
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "message_thread_id": 3
         }
       },
       "type": "n8n-nodes-base.telegram",
@@ -49,6 +50,10 @@
       ],
       "id": "telegram-notif-contrato",
       "name": "Notificación Telegram Contrato",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "credentials": {
         "telegramApi": {
           "id": "notasEntregaBotCred",
@@ -61,7 +66,7 @@
         "operation": "copy",
         "fileId": {
           "__rl": true,
-          "value": "REEMPLAZAR_CON_GOOGLE_DOC_ID_DEL_CONTRATO",
+          "value": "1h0XS5xxvDxr8bdSEK14QlmZPQ81oGgF7JwZZpWwzZkY",
           "mode": "id"
         },
         "name": "=contrato {{ $json.numero_contrato }} {{ $json.nombre_cliente }}",
@@ -86,7 +91,7 @@
     {
       "parameters": {
         "operation": "update",
-        "documentURL": "={{ $json.id }}",
+        "documentURL": "={{ $('Copy file Contrato').item.json.id }}",
         "actionsUi": {
           "actionFields": [
             { "action": "replaceAll", "text": "{{numero_contrato}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.numero_contrato }}" },
@@ -105,10 +110,16 @@
             { "action": "replaceAll", "text": "{{precio_total}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.precio_total }}" },
             { "action": "replaceAll", "text": "{{monto_inicial}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.monto_inicial }}" },
             { "action": "replaceAll", "text": "{{saldo_financiado}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.saldo_financiado }}" },
+            { "action": "replaceAll", "text": "{{precio_total_doc}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.precio_total_doc }}" },
+            { "action": "replaceAll", "text": "{{monto_inicial_doc}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.monto_inicial_doc }}" },
+            { "action": "replaceAll", "text": "{{saldo_financiado_doc}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.saldo_financiado_doc }}" },
             { "action": "replaceAll", "text": "{{cantidad_cuotas}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.cantidad_cuotas }}" },
             { "action": "replaceAll", "text": "{{cronograma_cuotas}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.cronograma_cuotas }}" },
+            { "action": "replaceAll", "text": "{{forma_pago_cuotas}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.forma_pago_cuotas }}" },
+            { "action": "replaceAll", "text": "{{calendario_cuotas_lista}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.calendario_cuotas_lista }}" },
             { "action": "replaceAll", "text": "{{metodo_pago}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.metodo_pago }}" },
             { "action": "replaceAll", "text": "{{fecha_hoy}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.fecha_hoy }}" },
+            { "action": "replaceAll", "text": "{{fecha_hoy_texto}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.fecha_hoy_texto }}" },
             { "action": "replaceAll", "text": "{{garantia_meses}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.garantia_meses }}" },
             { "action": "replaceAll", "text": "{{garantia_dias}}", "replaceText": "={{ $('Normalizador Contrato JS').item.json.garantia_dias }}" }
           ]
@@ -135,7 +146,7 @@
         "operation": "download",
         "fileId": {
           "__rl": true,
-          "value": "={{ $json.documentId }}",
+          "value": "={{ $('Update Contrato Google Docs').item.json.documentId }}",
           "mode": "id"
         },
         "options": {
@@ -185,11 +196,13 @@
     {
       "parameters": {
         "operation": "sendDocument",
-        "chatId": "1473006394",
+        "chatId": "-1005684276025",
         "binaryData": true,
         "additionalFields": {
           "fileName": "=contrato {{ $('Normalizador Contrato JS').item.json.numero_contrato }} {{ $('Normalizador Contrato JS').item.json.nombre_cliente }}.pdf",
-          "caption": "=📑 *Contrato {{ $('Normalizador Contrato JS').item.json.numero_contrato }}*\n👤 *Cliente:* {{ $('Normalizador Contrato JS').item.json.nombre_cliente }}\n💻 *Equipo:* {{ $('Normalizador Contrato JS').item.json.equipo }}\n💵 *Total:* ${{ $('Normalizador Contrato JS').item.json.precio_total }} (Inicial: ${{ $('Normalizador Contrato JS').item.json.monto_inicial }})\n🗓️ *Cuotas:* {{ $('Normalizador Contrato JS').item.json.cronograma_cuotas }}"
+          "caption": "={{ (() => { const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $('Normalizador Contrato JS').item.json; return `📑 <b>Contrato ${esc(j.numero_contrato)}</b>\\n👤 <b>Cliente:</b> ${esc(j.nombre_cliente)}\\n💻 <b>Equipo:</b> ${esc(j.equipo)}\\n💵 <b>Total:</b> $${esc(j.precio_total)} (Inicial: $${esc(j.monto_inicial)})\\n🗓️ <b>Cuotas:</b> ${esc(j.cronograma_cuotas)}`; })() }}",
+          "message_thread_id": 3,
+          "parse_mode": "HTML"
         }
       },
       "type": "n8n-nodes-base.telegram",
@@ -201,6 +214,10 @@
       "id": "send-contrato-pdf",
       "name": "Send Contrato PDF",
       "continueOnFail": true,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "credentials": {
         "telegramApi": {
           "id": "notasEntregaBotCred",
@@ -211,10 +228,12 @@
     {
       "parameters": {
         "operation": "sendMessage",
-        "chatId": "1473006394",
-        "text": "=⚠️ *ALERTA PDF CONTRATO FINANCIAMIENTO*\n\nEl contrato `{{ $('Normalizador Contrato JS').item.json.numero_contrato }}` fue registrado en BD, *pero falta configurar o validar la plantilla Google Docs en el nodo Copy file Contrato*.",
+        "chatId": "-1005684276025",
+        "text": "={{ (() => { const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const j = $('Normalizador Contrato JS').item.json; return `⚠️ <b>ALERTA PDF CONTRATO FINANCIAMIENTO</b>\\n\\nEl contrato <code>${esc(j.numero_contrato)}</code> fue registrado en BD, <b>pero falta configurar o validar la plantilla Google Docs en el nodo Copy file Contrato</b>.`; })() }}",
         "additionalFields": {
-          "parse_mode": "Markdown"
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "message_thread_id": 3
         }
       },
       "type": "n8n-nodes-base.telegram",
@@ -225,6 +244,10 @@
       ],
       "id": "telegram-error-contrato",
       "name": "Alerta Error PDF Contrato",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "credentials": {
         "telegramApi": {
           "id": "notasEntregaBotCred",
